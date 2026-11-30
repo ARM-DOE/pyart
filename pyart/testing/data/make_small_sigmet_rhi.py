@@ -157,7 +157,7 @@ for i in range(20):
     code[6] = i  # time
     code.view("uint16")[2] = 91 * 18 * i  # el0 0 -> 180 in steps of 18
     code.view("uint16")[4] = 91 * 18 * i  # el1
-    out.write(code.tostring())
+    out.write(code.tobytes())
 
 out.write("\x00" * 4736)
 
