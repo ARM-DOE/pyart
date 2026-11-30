@@ -157,7 +157,7 @@ for i in range(19):
     code[6] = i  # time
     code.view("uint16")[1] = 182 * 18 * i  # az0 0 -> 360 in steps of 18
     code.view("uint16")[3] = 182 * 18 * i  # az1
-    out.write(code.tostring())
+    out.write(code.tobytes())
 
 # last ray (20th ray, index 19) has 15 bins instead of 25.
 code = np.ones((23), dtype="int16")
@@ -171,7 +171,7 @@ code[-1] = 1  # end of ray marker
 code[6] = 19  # time
 code.view("uint16")[1] = 182 * 18 * 19  # az0 0 -> 360 in steps of 18
 code.view("uint16")[3] = 182 * 18 * 19  # az1
-out.write(code.tostring())
+out.write(code.tobytes())
 
 out.write("\x00" * 4756)
 

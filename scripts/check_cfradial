@@ -276,7 +276,7 @@ def check_char_variable(section, dataset, text, var_name, valid_options):
     """Check a char variable which has a set number of valid values."""
     if var_name in dataset.variables:
         var = dataset.variables[var_name][:]
-        value = var.tostring().strip("\x00").strip()
+        value = var.tobytes().strip("\x00").strip()
         if value not in valid_options:
             tup = (text, var_name, value, " ".join(valid_options))
             t = "{} '{}' has an invalid value: {} must be one of {}".format(*tup)
@@ -290,7 +290,7 @@ def check_chararr_variable(section, dataset, text, var_name, valid_options):
     """
     if var_name in dataset.variables:
         for i, chars in enumerate(dataset.variables[var_name]):
-            value = chars.tostring().strip("\x00").strip()
+            value = chars.tobytes().strip("\x00").strip()
             if value not in valid_options:
                 tup = (text, var_name, i, value, " ".join(valid_options))
                 t = (
@@ -922,7 +922,7 @@ def check_cfradial_compliance(dataset, verb=False):
             log_error("5.4.2", text)
         else:
             for i, time_arr in enumerate(r_calib_time):
-                s = time_arr.tostring().strip("\x00").strip()
+                s = time_arr.tobytes().strip("\x00").strip()
                 try:
                     time.strptime(s, "%Y-%m-%dT%H:%M:%SZ")
                 except:

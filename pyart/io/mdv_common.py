@@ -668,7 +668,7 @@ class MdvFile:
                 np_form = ">f"
             else:
                 raise NotImplementedError("encoding: ", encoding_type)
-            uncompr_data = np.array(sw_data, dtype=np_form).tostring()
+            uncompr_data = np.array(sw_data, dtype=np_form).tobytes()
             compr_data = zlib.compress(uncompr_data)
             if len(compr_data) > len(uncompr_data):
                 magic = 0xF6F6F6F6

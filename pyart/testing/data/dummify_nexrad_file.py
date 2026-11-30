@@ -51,5 +51,5 @@ while pos < buf_length:
     pos = new_pos
 
 # write out the modified data
-out.write(buf_data.tostring())
+out.write(buf_data.tobytes())
 out.close()
