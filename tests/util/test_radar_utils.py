@@ -29,6 +29,165 @@ def test_join_radar():
     assert len(radar3.instrument_parameters["nyquist_velocity"]["data"]) == 7
 
 
+def _make_ray_radar(transition, scan_rate):
+    radar = pyart.testing.make_empty_ppi_radar(5, 4, 2)
+    radar.add_field("f1", {"data": np.ones((8, 5))})
+    radar.antenna_transition = {"data": transition}
+    radar.scan_rate = {"data": np.full(8, scan_rate, dtype="float32")}
+    return radar
+
+
+def test_join_radar_per_ray_attributes():
+    radar1 = _make_ray_radar(np.zeros(8, dtype="int32"), 1.0)
+    transition2 = np.ma.masked_array(np.ones(8, dtype="int32"), mask=False)
+    transition2[5] = np.ma.masked
+    radar2 = _make_ray_radar(transition2, 2.0)
+    radar1.heading = {"data": np.full(8, 10.0)}
+    radar2.heading = {"data": np.full(8, 20.0)}
+
+    radar3 = pyart.util.join_radar(radar1, radar2)
+    assert radar3.nrays == 16
+    transition = radar3.antenna_transition["data"]
+    scan_rate = radar3.scan_rate["data"]
+    assert transition.shape == (16,)
+    assert scan_rate.shape == (16,)
+    assert np.all(transition[:8] == 0)
+    assert np.all(transition[8:] == 1)
+    assert np.allclose(scan_rate[:8], 1.0)
+    assert np.allclose(scan_rate[8:], 2.0)
+    assert np.allclose(radar3.heading["data"][:8], 10.0)
+    assert np.allclose(radar3.heading["data"][8:], 20.0)
+    # a masked value stays masked
+    assert np.array_equal(np.nonzero(np.ma.getmaskarray(transition))[0], [13])
+    # the input radars are not changed
+    assert radar1.antenna_transition["data"].shape == (8,)
+    assert radar2.scan_rate["data"].shape == (8,)
+
+
+def test_join_radar_extract_sweeps():
+    radar1 = _make_ray_radar(np.zeros(8, dtype="int32"), 1.0)
+    radar2 = _make_ray_radar(np.ones(8, dtype="int32"), 2.0)
+    radar3 = pyart.util.join_radar(radar1, radar2)
+
+    # every sweep can be extracted, including the sweeps of radar2
+    for sweep in range(radar3.nsweeps):
+        radar = radar3.extract_sweeps([sweep])
+        assert radar.antenna_transition["data"].shape == (4,)
+        assert radar.scan_rate["data"].shape == (4,)
+        assert np.all(radar.antenna_transition["data"] == int(sweep >= 2))
+        assert np.allclose(radar.scan_rate["data"], 1.0 + (sweep >= 2))
+
+
+def test_join_radar_filter_transitions():
+    radar1 = _make_ray_radar(np.zeros(8, dtype="int32"), 1.0)
+    radar2 = _make_ray_radar(np.ones(8, dtype="int32"), 2.0)
+    radar3 = pyart.util.join_radar(radar1, radar2)
+
+    # transition filtering uses the rays of both radars
+    gatefilter = pyart.filters.GateFilter(radar3)
+    gatefilter.exclude_transition()
+    assert not gatefilter.gate_excluded[:8].any()
+    assert gatefilter.gate_excluded[8:].all()
+    lat, lon, alt = radar3.get_gate_lat_lon_alt(3, filter_transitions=True)
+    assert lat.shape == (0, 5)
+    lat, lon, alt = radar3.get_gate_lat_lon_alt(1, filter_transitions=True)
+    assert lat.shape == (4, 5)
+
+
+def test_join_radar_per_ray_attributes_missing():
+    radar1 = _make_ray_radar(np.zeros(8, dtype="int32"), 1.0)
+    radar2 = _make_ray_radar(np.ones(8, dtype="int32"), 2.0)
+    radar2.antenna_transition = None
+    radar1.scan_rate = None
+
+    radar3 = pyart.util.join_radar(radar1, radar2)
+    assert radar3.antenna_transition is None
+    assert radar3.scan_rate is None
+    for sweep in range(radar3.nsweeps):
+        radar3.extract_sweeps([sweep])
+
+
+def test_join_radar_non_dict_attribute():
+    # some readers (rxm25) set heading to a single number
+    radar1 = _make_ray_radar(np.zeros(8, dtype="int32"), 1.0)
+    radar2 = _make_ray_radar(np.ones(8, dtype="int32"), 2.0)
+    radar1.heading = 45.0
+    radar2.heading = 45.0
+
+    radar3 = pyart.util.join_radar(radar1, radar2)
+    assert radar3.heading == 45.0
+    assert radar3.antenna_transition["data"].shape == (16,)
+
+    # a number on radar1 is kept
+    radar2.heading = {"data": np.full(8, 20.0)}
+    assert pyart.util.join_radar(radar1, radar2).heading == 45.0
+
+    # a dictionary on radar1 and a number on radar2 can not be joined
+    radar1.heading = {"data": np.full(8, 10.0)}
+    radar2.heading = 45.0
+    assert pyart.util.join_radar(radar1, radar2).heading is None
+
+
+def test_join_radar_per_ray_length_mismatch():
+    # data whose first dimension is not nrays can not be joined
+    radar1 = _make_ray_radar(np.zeros(8, dtype="int32"), 1.0)
+    radar2 = _make_ray_radar(np.ones(8, dtype="int32"), 2.0)
+    radar2.scan_rate = {"data": np.full(7, 2.0, dtype="float32")}
+
+    radar3 = pyart.util.join_radar(radar1, radar2)
+    assert radar3.scan_rate is None
+    assert radar3.antenna_transition["data"].shape == (16,)
+
+
+def test_join_radar_sweep_metadata():
+    radar1 = _make_ray_radar(np.zeros(8, dtype="int32"), 1.0)
+    radar2 = _make_ray_radar(np.ones(8, dtype="int32"), 2.0)
+    radar1.sweep_metadata = {"nexrad_scan_index": {"data": np.array([0, 1])}}
+    radar2.sweep_metadata = {"nexrad_scan_index": {"data": np.array([2, 3])}}
+
+    radar3 = pyart.util.join_radar(radar1, radar2)
+    index = radar3.sweep_metadata["nexrad_scan_index"]["data"]
+    assert np.array_equal(index, [0, 1, 2, 3])
+    for sweep in range(radar3.nsweeps):
+        radar = radar3.extract_sweeps([sweep])
+        assert np.array_equal(
+            radar.sweep_metadata["nexrad_scan_index"]["data"], [sweep]
+        )
+
+    # sweep_metadata with different keys can not be joined
+    radar2.sweep_metadata = {"elevation": {"data": np.array([0.5, 1.5])}}
+    assert pyart.util.join_radar(radar1, radar2).sweep_metadata is None
+
+    # sweep_metadata on only one radar can not be joined
+    radar2.sweep_metadata = None
+    radar3 = pyart.util.join_radar(radar1, radar2)
+    assert radar3.sweep_metadata is None
+    radar3.extract_sweeps([3])
+
+
+def test_join_radar_cfradial_round_trip(tmp_path):
+    radar1 = _make_ray_radar(np.zeros(8, dtype="int32"), 1.0)
+    transition2 = np.ma.masked_array(np.ones(8, dtype="int32"), mask=False)
+    transition2[5] = np.ma.masked
+    radar2 = _make_ray_radar(transition2, 2.0)
+    radar1.heading = {"data": np.full(8, 10.0, dtype="float32")}
+    radar2.heading = {"data": np.full(8, 20.0, dtype="float32")}
+    radar3 = pyart.util.join_radar(radar1, radar2)
+
+    filename = str(tmp_path / "joined.nc")
+    pyart.io.write_cfradial(filename, radar3)
+    radar4 = pyart.io.read_cfradial(filename)
+    assert radar4.nrays == 16
+    assert np.allclose(radar4.heading["data"][:8], 10.0)
+    assert np.allclose(radar4.heading["data"][8:], 20.0)
+    transition = radar4.antenna_transition["data"]
+    assert transition.shape == (16,)
+    assert np.array_equal(np.nonzero(np.ma.getmaskarray(transition))[0], [13])
+    assert np.all(transition[:8] == 0)
+    assert np.all(np.delete(transition[8:], 5) == 1)
+    assert np.allclose(radar4.scan_rate["data"][8:], 2.0)
+
+
 def test_to_vpt():
     # single scan
     radar = pyart.testing.make_empty_ppi_radar(10, 36, 3)

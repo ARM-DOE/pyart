@@ -4,6 +4,7 @@ Functions for working radar instances.
 """
 
 import copy
+from collections.abc import Mapping
 
 import numpy as np
 import numpy.ma as ma
@@ -444,6 +445,56 @@ def subset_radar(
     return radar_aux
 
 
+# Radar attributes with one value per ray (the time dimension), other than
+# time, azimuth, elevation, the fields and the radar location.
+_RAY_ATTRIBUTES = (
+    "scan_rate",
+    "antenna_transition",
+    "rotation",
+    "tilt",
+    "roll",
+    "drift",
+    "heading",
+    "pitch",
+    "heading_change_rate",
+    "pitch_change_rate",
+    "roll_change_rate",
+    "eastward_velocity",
+    "northward_velocity",
+    "vertical_velocity",
+    "eastward_wind",
+    "northward_wind",
+    "vertical_wind",
+    "georefs_applied",
+)
+
+
+def _join_data(dic1, dic2, len1, len2):
+    """
+    Join the data of two dictionaries along the first dimension.
+
+    Returns a copy of dic1 with the joined data, or None if either is not a
+    dictionary or the data do not have lengths len1 and len2. Masks are kept.
+
+    """
+    if not isinstance(dic1, Mapping) or not isinstance(dic2, Mapping):
+        return None
+    data1 = dic1.get("data")
+    data2 = dic2.get("data")
+    if np.ndim(data1) == 0 or np.ndim(data2) == 0:
+        return None
+    shape1 = np.shape(data1)
+    shape2 = np.shape(data2)
+    if shape1[0] != len1 or shape2[0] != len2 or shape1[1:] != shape2[1:]:
+        return None
+    new_dic = dic1.copy() if hasattr(dic1, "copy") else dict(dic1)
+    if ma.isMaskedArray(data1) or ma.isMaskedArray(data2):
+        new_dic["data"] = ma.concatenate([data1, data2])
+    else:
+        new_dic["data"] = np.concatenate([data1, data2])
+    return new_dic
+
+
 def join_radar(radar1, radar2):
     """
     Combine two radar instances into one.
@@ -454,6 +505,14 @@ def join_radar(radar1, radar2):
         Radar object.
     radar2 : Radar
         Radar object.
+
+    Notes
+    -----
+    Per-ray attributes, such as antenna_transition, scan_rate and the
+    platform attributes (heading, roll, pitch and others), are joined when
+    both radars have them with one value per ray, and set to None otherwise.
+    A value on radar1 that is not a dictionary is kept. sweep_metadata is
+    joined per sweep, or set to None if any entry can not be joined.
 
     """
     # must have same gate spacing
@@ -488,6 +547,31 @@ def join_radar(radar1, radar2):
         )
     else:
         new_radar.rays_are_indexed = None
+
+    # per-ray attributes: join them, or set them to None when they can not
+    # be joined, so none is left with the rays of radar1 only
+    for attr in _RAY_ATTRIBUTES:
+        value1 = getattr(new_radar, attr, None)
+        value2 = getattr(radar2, attr, None)
+        if value1 is not None and not isinstance(value1, Mapping):
+            # a value on radar1 that is not a dictionary (for example a
+            # single heading) is kept
+            continue
+        setattr(new_radar, attr, _join_data(value1, value2, radar1.nrays, radar2.nrays))
+
+    # per-sweep metadata, as set by the NEXRAD reader
+    meta1 = getattr(new_radar, "sweep_metadata", None)
+    meta2 = getattr(radar2, "sweep_metadata", None)
+    sweep_metadata = None
+    if isinstance(meta1, Mapping) and isinstance(meta2, Mapping):
+        if set(meta1) == set(meta2):
+            sweep_metadata = {
+                key: _join_data(meta1[key], meta2[key], radar1.nsweeps, radar2.nsweeps)
+                for key in meta1
+            }
+            if any(value is None for value in sweep_metadata.values()):
+                sweep_metadata = None
+    new_radar.sweep_metadata = sweep_metadata
 
     if new_radar.instrument_parameters is not None:
         if "nyquist_velocity" in new_radar.instrument_parameters:
