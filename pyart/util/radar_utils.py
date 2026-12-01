@@ -406,6 +406,14 @@ def subset_radar(
     radar_aux.time["data"] = radar_aux.time["data"][ind_rays]
     radar_aux.azimuth["data"] = radar_aux.azimuth["data"][ind_rays]
     radar_aux.elevation["data"] = radar_aux.elevation["data"][ind_rays]
+    # per-ray location (moving platform) follows the selected rays
+    for attr in ("latitude", "longitude", "altitude", "altitude_agl"):
+        loc = getattr(radar_aux, attr)
+        if loc is None or loc.get("data") is None:
+            continue
+        size = np.size(loc["data"])
+        if size != 1 and size == radar_aux.nrays:
+            loc["data"] = loc["data"][ind_rays]
     radar_aux.init_gate_x_y_z()
     radar_aux.init_gate_longitude_latitude()
     radar_aux.init_gate_altitude()
