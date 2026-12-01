@@ -339,3 +339,33 @@ def test_grid_rhi_sweeps():
         np.abs(radar_ds["reflectivity"].isel({"azimuth": 0, "y": -1, "z": 0}) - 40.0)
         < 5.0
     )
+
+
+# latitude, longitude, altitude sizes where a chained "== 1 & len(...) == 1"
+# check is True but the radar does not have a single location
+@pytest.mark.parametrize(
+    "sizes, grid_origin",
+    [
+        ((1, 3, 1), None),  # grid origin check
+        ((1, 1, 3), None),  # offset check, altitude
+        ((1, 3, 1), (36.5, -97.5)),  # offset check, longitude
+    ],
+)
+def test_map_to_grid_mismatched_location_sizes(sizes, grid_origin):
+    reference = pyart.testing.make_target_radar()
+    radar = pyart.testing.make_target_radar()
+    for attr, size in zip(("latitude", "longitude", "altitude"), sizes):
+        location = getattr(radar, attr)
+        location["data"] = np.full(size, location["data"][0])
+
+    expected = pyart.map.map_to_grid(
+        (reference,), grid_origin=grid_origin, **COMMON_MAP_TO_GRID_ARGS
+    )
+    grids = pyart.map.map_to_grid(
+        (radar,), grid_origin=grid_origin, **COMMON_MAP_TO_GRID_ARGS
+    )
+    assert_almost_equal(grids["reflectivity"], expected["reflectivity"])
+    assert np.array_equal(
+        np.ma.getmaskarray(grids["reflectivity"]),
+        np.ma.getmaskarray(expected["reflectivity"]),
+    )
