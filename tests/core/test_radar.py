@@ -78,6 +78,15 @@ def test_gate_altitude_per_ray(ngates):
     assert_allclose(gate_altitude[:, 0], np.arange(8) * 100.0, atol=1e-3)
 
 
+@pytest.mark.parametrize("ngates", [5, 1, 8])
+def test_gate_altitude_per_gate(ngates):
+    # an altitude with the same shape as gate_z is added gate by gate
+    radar = pyart.testing.make_empty_ppi_radar(ngates, 4, 2)
+    altitude = np.arange(8 * ngates, dtype="float64").reshape(8, ngates) * 10.0
+    radar.altitude["data"] = altitude
+    assert_allclose(radar.gate_altitude["data"], altitude + radar.gate_z["data"])
+
+
 def test_gate_altitude_masked():
     radar = pyart.testing.make_empty_ppi_radar(5, 4, 2)
     # a masked single altitude stays masked
