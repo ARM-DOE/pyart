@@ -986,11 +986,18 @@ class Radar:
             [range(s, s + e) for s, e in zip(ssri, ray_count)]
         ).astype("int32")
 
-        # radar location attribute dictionary selector
-        if len(self.altitude["data"]) == 1:
-            loc_select = None
-        else:
-            loc_select = sweeps
+        def loc_select(dic):
+            """
+            Ray selector for a location dictionary: the selected rays when
+            it has one value per ray (moving platform), otherwise None so a
+            single (stationary) value is copied as is.
+            """
+            if dic is None or dic.get("data") is None:
+                return None
+            size = np.size(dic["data"])
+            if size != 1 and size == self.nrays:
+                return rays
+            return None
 
         # create new dictionaries
         time = mkdic(self.time, rays)
@@ -1002,10 +1009,10 @@ class Radar:
         metadata = mkdic(self.metadata, None)
         scan_type = str(self.scan_type)
 
-        latitude = mkdic(self.latitude, loc_select)
-        longitude = mkdic(self.longitude, loc_select)
-        altitude = mkdic(self.altitude, loc_select)
-        altitude_agl = mkdic(self.altitude_agl, loc_select)
+        latitude = mkdic(self.latitude, loc_select(self.latitude))
+        longitude = mkdic(self.longitude, loc_select(self.longitude))
+        altitude = mkdic(self.altitude, loc_select(self.altitude))
+        altitude_agl = mkdic(self.altitude_agl, loc_select(self.altitude_agl))
 
         sweep_number = mkdic(self.sweep_number, sweeps)
         sweep_mode = mkdic(self.sweep_mode, sweeps)
