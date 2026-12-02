@@ -71,6 +71,13 @@ def write_grid_mdv(
           'scale_factor' and 'add_offset' keys to specify scaling. Field
           data in the Grid object should be uncompressed, that is to say
           it has had the scaling applied.
+        * Origin altitude is not stored separately in MDV. The master header
+          sensor altitude is the only altitude field available, and by default it
+          holds the radar altitude. If ``grid.origin_altitude`` differs from
+          ``grid.radar_altitude``, reading the file back gives an origin altitude
+          equal to the radar altitude. To preserve the origin altitude instead,
+          write with ``use_origin_as_sensor=True``, which sets the sensor location
+          to the grid origin at the cost of losing the true radar location.
 
     """
     # first of all firm field list
@@ -315,7 +322,11 @@ def read_grid_mdv(
           fail.
         * The Grid origin latitude and longitude are taken from the field
           header projection origin for flat projections. The origin altitude
-          is taken from the master header sensor altitude.
+          is always taken from the master header sensor altitude, which MDV
+          writers set to the radar altitude by default. The origin altitude
+          therefore matches the original grid only if the file was written
+          with ``use_origin_as_sensor=True`` or the origin and radar altitudes
+          were already equal. See :py:func:`write_grid_mdv`.
 
     """
     # test for non empty kwargs
