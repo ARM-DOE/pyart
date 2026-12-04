@@ -1153,9 +1153,13 @@ def _gate_altitude_data_factory(radar):
 
     def _gate_altitude_data():
         """The function which returns the gate altitudes."""
-        try:
-            return radar.altitude["data"] + radar.gate_z["data"]
-        except ValueError:
-            return np.mean(radar.altitude["data"]) + radar.gate_z["data"]
+        altitude = np.asanyarray(radar.altitude["data"])
+        gate_z = radar.gate_z["data"]
+        if altitude.size == 1:
+            return radar.altitude["data"] + gate_z
+        if gate_z.ndim == 2 and altitude.size == gate_z.shape[0]:
+            # One altitude per ray (moving platform): add it along the rays.
+            return altitude.reshape(-1, 1) + gate_z
+        return np.mean(altitude) + gate_z
 
     return _gate_altitude_data

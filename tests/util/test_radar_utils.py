@@ -29,6 +29,52 @@ def test_join_radar():
     assert len(radar3.instrument_parameters["nyquist_velocity"]["data"]) == 7
 
 
+def test_join_radar_different_locations():
+    radar1 = pyart.testing.make_empty_ppi_radar(10, 36, 3)
+    radar1.add_field("f1", {"data": np.ones((36 * 3, 10))})
+    radar2 = pyart.testing.make_empty_ppi_radar(10, 36, 4)
+    radar2.add_field("f1", {"data": np.ones((36 * 4, 10))})
+    radar2.latitude["data"] = np.array([37.0])
+    radar2.longitude["data"] = np.array([-98.0])
+    radar2.altitude["data"] = np.array([500.0])
+    radar1.altitude_agl = {"data": np.array([10.0])}
+    radar2.altitude_agl = {"data": np.array([20.0])}
+
+    radar3 = pyart.util.join_radar(radar1, radar2)
+    # stationary radars at different locations give one location per ray
+    nrays1 = radar1.nrays
+    assert radar3.latitude["data"].shape == (radar3.nrays,)
+    assert radar3.longitude["data"].shape == (radar3.nrays,)
+    assert radar3.altitude["data"].shape == (radar3.nrays,)
+    assert np.allclose(radar3.latitude["data"][:nrays1], 36.5)
+    assert np.allclose(radar3.latitude["data"][nrays1:], 37.0)
+    assert np.allclose(radar3.longitude["data"][:nrays1], -97.5)
+    assert np.allclose(radar3.longitude["data"][nrays1:], -98.0)
+    assert np.allclose(radar3.altitude["data"][:nrays1], 200.0)
+    assert np.allclose(radar3.altitude["data"][nrays1:], 500.0)
+    assert np.allclose(radar3.altitude_agl["data"][:nrays1], 10.0)
+    assert np.allclose(radar3.altitude_agl["data"][nrays1:], 20.0)
+    gate_altitude = radar3.gate_altitude["data"]
+    gate_z = radar3.gate_z["data"]
+    assert np.allclose(gate_altitude[:nrays1], 200.0 + gate_z[:nrays1])
+    assert np.allclose(gate_altitude[nrays1:], 500.0 + gate_z[nrays1:])
+    # extracting a sweep still works with per-ray altitude_agl
+    radar3.extract_sweeps([1])
+
+    assert not np.ma.isMaskedArray(radar3.altitude_agl["data"])
+
+    # a missing (masked) altitude_agl stays masked for that radar's rays
+    radar1.altitude_agl = {"data": np.ma.masked_array([10.0], mask=[True])}
+    agl = pyart.util.join_radar(radar1, radar2).altitude_agl["data"]
+    assert np.ma.getmaskarray(agl)[:nrays1].all()
+    assert not np.ma.getmaskarray(agl)[nrays1:].any()
+    assert np.allclose(agl[nrays1:], 20.0)
+
+    # altitude_agl on only one radar can not be joined, so it is dropped
+    radar2.altitude_agl = None
+    assert pyart.util.join_radar(radar1, radar2).altitude_agl is None
+
+
 def test_to_vpt():
     # single scan
     radar = pyart.testing.make_empty_ppi_radar(10, 36, 3)
