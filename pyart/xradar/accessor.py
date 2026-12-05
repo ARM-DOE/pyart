@@ -929,12 +929,7 @@ class Xradar:
         if not hasattr(self, "gate_altitude"):
             self.gate_altitude = dict()
 
-        try:
-            self.gate_altitude = dict(data=self.altitude["data"] + self.gate_z["data"])
-        except ValueError:
-            self.gate_altitude = dict(
-                data=np.mean(self.altitude["data"]) + self.gate_z["data"]
-            )
+        self.gate_altitude = dict(data=_gate_altitude_data_factory(self)())
 
     # Alias matching pyart.core.Radar's attribute name.
     init_gate_altitude = init_gate_alt
@@ -1493,10 +1488,15 @@ def _gate_altitude_data_factory(radar):
 
     def _gate_altitude_data():
         """The function which returns the gate altitudes."""
-        try:
-            return radar.altitude["data"] + radar.gate_z["data"]
-        except ValueError:
-            return np.mean(radar.altitude["data"]) + radar.gate_z["data"]
+        altitude = radar.altitude["data"]
+        gate_z = radar.gate_z["data"]
+        if np.size(altitude) == 1:
+            return altitude + gate_z
+        # A per-ray altitude here comes from the root node in file order,
+        # while the rays are deduplicated and sorted when the sweeps are
+        # combined, so it is not lined up with the rays of gate_z. Use the
+        # mean (ignoring NaN) rather than broadcasting it across gates or rays.
+        return np.nanmean(altitude) + gate_z
 
     return _gate_altitude_data
 

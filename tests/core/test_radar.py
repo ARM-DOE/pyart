@@ -63,6 +63,47 @@ def test_gate_altitude():
     assert_almost_equal(radar.gate_altitude["data"][0, 0], 150.0, 1)
 
 
+@pytest.mark.parametrize("ngates", [5, 1, 8])
+def test_gate_altitude_per_ray(ngates):
+    # moving platform: one altitude per ray is added along the rays
+    radar = pyart.testing.make_empty_ppi_radar(ngates, 4, 2)
+    radar.elevation["data"][:] = 0.0
+    radar.range["data"][:] = 0.0
+    radar.altitude["data"] = np.arange(8, dtype="float64") * 100.0
+
+    gate_altitude = radar.gate_altitude["data"]
+    assert gate_altitude.shape == (8, ngates)
+    expected = radar.altitude["data"][:, np.newaxis] + radar.gate_z["data"]
+    assert_allclose(gate_altitude, expected)
+    assert_allclose(gate_altitude[:, 0], np.arange(8) * 100.0, atol=1e-3)
+
+
+@pytest.mark.parametrize("ngates", [5, 1, 8])
+def test_gate_altitude_per_gate(ngates):
+    # an altitude with the same shape as gate_z is added gate by gate
+    radar = pyart.testing.make_empty_ppi_radar(ngates, 4, 2)
+    altitude = np.arange(8 * ngates, dtype="float64").reshape(8, ngates) * 10.0
+    radar.altitude["data"] = altitude
+    assert_allclose(radar.gate_altitude["data"], altitude + radar.gate_z["data"])
+
+
+def test_gate_altitude_masked():
+    radar = pyart.testing.make_empty_ppi_radar(5, 4, 2)
+    # a masked single altitude stays masked
+    radar.altitude["data"] = np.ma.masked_array([200.0], mask=[True])
+    assert np.ma.isMaskedArray(radar.gate_altitude["data"])
+    assert radar.gate_altitude["data"].mask.all()
+
+    # a masked per-ray altitude masks only that ray
+    radar.init_gate_altitude()
+    altitude = np.ma.masked_array(np.arange(8) * 100.0, mask=False)
+    altitude[3] = np.ma.masked
+    radar.altitude["data"] = altitude
+    gate_altitude = radar.gate_altitude["data"]
+    assert gate_altitude.mask[3].all()
+    assert not gate_altitude.mask[[0, 1, 2, 4, 5, 6, 7]].any()
+
+
 def test_gate_x_y_z():
     radar = pyart.testing.make_empty_ppi_radar(5, 4, 2)
     radar.azimuth["data"][:] = [0, 90, 180, 270, 0, 90, 180, 270]
