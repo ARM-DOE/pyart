@@ -406,6 +406,14 @@ def subset_radar(
     radar_aux.time["data"] = radar_aux.time["data"][ind_rays]
     radar_aux.azimuth["data"] = radar_aux.azimuth["data"][ind_rays]
     radar_aux.elevation["data"] = radar_aux.elevation["data"][ind_rays]
+    # per-ray location (moving platform) follows the selected rays
+    for attr in ("latitude", "longitude", "altitude", "altitude_agl"):
+        loc = getattr(radar_aux, attr)
+        if loc is None or loc.get("data") is None:
+            continue
+        size = np.size(loc["data"])
+        if size != 1 and size == radar_aux.nrays:
+            loc["data"] = loc["data"][ind_rays]
     radar_aux.init_gate_x_y_z()
     radar_aux.init_gate_longitude_latitude()
     radar_aux.init_gate_altitude()
@@ -585,7 +593,30 @@ def join_radar(radar1, radar2):
             ones2 = np.ones(len(radar2.time["data"]), dtype="float32")
             new_radar.latitude["data"] = np.append(ones1 * lat1, ones2 * lat2)
             new_radar.longitude["data"] = np.append(ones1 * lon1, ones2 * lon2)
-            new_radar.latitude["data"] = np.append(ones1 * alt1, ones2 * alt2)
+            new_radar.altitude["data"] = np.append(ones1 * alt1, ones2 * alt2)
+            # altitude_agl must match altitude, or extract_sweeps fails
+            if (
+                radar1.altitude_agl is not None
+                and radar2.altitude_agl is not None
+                and np.size(radar1.altitude_agl["data"]) == 1
+                and np.size(radar2.altitude_agl["data"]) == 1
+            ):
+                # repeat each value per ray, keeping a missing value masked
+                agl = np.ma.concatenate(
+                    [
+                        np.ma.repeat(
+                            np.ma.ravel(radar1.altitude_agl["data"]), len(ones1)
+                        ),
+                        np.ma.repeat(
+                            np.ma.ravel(radar2.altitude_agl["data"]), len(ones2)
+                        ),
+                    ]
+                ).astype("float32")
+                if not np.ma.is_masked(agl):
+                    agl = np.ma.getdata(agl)
+                new_radar.altitude_agl["data"] = agl
+            else:
+                new_radar.altitude_agl = None
         else:
             new_radar.latitude["data"] = radar1.latitude["data"]
             new_radar.longitude["data"] = radar1.longitude["data"]

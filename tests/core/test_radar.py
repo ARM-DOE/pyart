@@ -63,6 +63,38 @@ def test_gate_altitude():
     assert_almost_equal(radar.gate_altitude["data"][0, 0], 150.0, 1)
 
 
+@pytest.mark.parametrize("ngates", [5, 1, 8])
+def test_gate_altitude_per_ray(ngates):
+    # moving platform: one altitude per ray is added along the rays
+    radar = pyart.testing.make_empty_ppi_radar(ngates, 4, 2)
+    radar.elevation["data"][:] = 0.0
+    radar.range["data"][:] = 0.0
+    radar.altitude["data"] = np.arange(8, dtype="float64") * 100.0
+
+    gate_altitude = radar.gate_altitude["data"]
+    assert gate_altitude.shape == (8, ngates)
+    expected = radar.altitude["data"][:, np.newaxis] + radar.gate_z["data"]
+    assert_allclose(gate_altitude, expected)
+    assert_allclose(gate_altitude[:, 0], np.arange(8) * 100.0, atol=1e-3)
+
+
+def test_gate_altitude_masked():
+    radar = pyart.testing.make_empty_ppi_radar(5, 4, 2)
+    # a masked single altitude stays masked
+    radar.altitude["data"] = np.ma.masked_array([200.0], mask=[True])
+    assert np.ma.isMaskedArray(radar.gate_altitude["data"])
+    assert radar.gate_altitude["data"].mask.all()
+
+    # a masked per-ray altitude masks only that ray
+    radar.init_gate_altitude()
+    altitude = np.ma.masked_array(np.arange(8) * 100.0, mask=False)
+    altitude[3] = np.ma.masked
+    radar.altitude["data"] = altitude
+    gate_altitude = radar.gate_altitude["data"]
+    assert gate_altitude.mask[3].all()
+    assert not gate_altitude.mask[[0, 1, 2, 4, 5, 6, 7]].any()
+
+
 def test_gate_x_y_z():
     radar = pyart.testing.make_empty_ppi_radar(5, 4, 2)
     radar.azimuth["data"][:] = [0, 90, 180, 270, 0, 90, 180, 270]
@@ -437,6 +469,77 @@ def test_extract_sweeps_extra():
     calib = eradar.radar_calibration
     assert calib["r_calib_index"]["data"].shape == (72,)
     assert calib["r_calib_time"]["data"].shape == (8,)
+
+
+@pytest.mark.parametrize("sweeps", [[2], [1, 3]])
+def test_extract_sweeps_moving_platform_location(sweeps):
+    # per-ray location (moving platform) must follow the selected rays
+    rays_per_sweep = 5
+    radar = pyart.testing.make_empty_ppi_radar(10, rays_per_sweep, 4)
+    nrays = radar.nrays
+    radar.latitude["data"] = 36.0 + 0.01 * np.arange(nrays)
+    radar.longitude["data"] = -97.0 - 0.01 * np.arange(nrays)
+    radar.altitude["data"] = 200.0 + 10.0 * np.arange(nrays)
+    radar.altitude_agl = {"data": 50.0 + 1.0 * np.arange(nrays)}
+
+    eradar = radar.extract_sweeps(sweeps)
+
+    rays = np.concatenate(
+        [np.arange(s * rays_per_sweep, (s + 1) * rays_per_sweep) for s in sweeps]
+    )
+    assert eradar.nrays == len(rays)
+    assert_allclose(eradar.time["data"], radar.time["data"][rays])
+    for name in ["latitude", "longitude", "altitude", "altitude_agl"]:
+        edata = getattr(eradar, name)["data"]
+        assert edata.shape == (eradar.nrays,), name
+        assert_allclose(edata, getattr(radar, name)["data"][rays], err_msg=name)
+
+
+@pytest.mark.parametrize("sweeps", [[0], [2], [1, 3]])
+def test_extract_sweeps_mixed_location_sizes(sweeps):
+    # each location attribute is sliced only when it has one value per ray
+    rays_per_sweep = 5
+    radar = pyart.testing.make_empty_ppi_radar(10, rays_per_sweep, 4)
+    nrays = radar.nrays
+    rays = np.concatenate(
+        [np.arange(s * rays_per_sweep, (s + 1) * rays_per_sweep) for s in sweeps]
+    )
+
+    # per-ray latitude and longitude, single altitude
+    radar.latitude["data"] = 36.0 + 0.01 * np.arange(nrays)
+    radar.longitude["data"] = -97.0 - 0.01 * np.arange(nrays)
+    eradar = radar.extract_sweeps(sweeps)
+    assert_allclose(eradar.latitude["data"], radar.latitude["data"][rays])
+    assert_allclose(eradar.longitude["data"], radar.longitude["data"][rays])
+    assert_allclose(eradar.altitude["data"], radar.altitude["data"])
+
+    # single latitude, longitude and altitude_agl, per-ray altitude
+    radar.latitude["data"] = np.array([36.5])
+    radar.longitude["data"] = np.array([-97.5])
+    radar.altitude["data"] = 200.0 + 10.0 * np.arange(nrays)
+    radar.altitude_agl = {"data": np.array([50.0])}
+    eradar = radar.extract_sweeps(sweeps)
+    assert_allclose(eradar.latitude["data"], [36.5])
+    assert_allclose(eradar.longitude["data"], [-97.5])
+    assert_allclose(eradar.altitude["data"], radar.altitude["data"][rays])
+    assert_allclose(eradar.altitude_agl["data"], [50.0])
+
+
+@pytest.mark.parametrize("ngates", [5, 7])
+def test_extract_sweeps_moving_platform_gate_altitude(ngates):
+    # per-ray altitude of the extracted rays is added along each ray, also
+    # when the number of rays equals the number of gates
+    radar = pyart.testing.make_empty_ppi_radar(ngates, 5, 3)
+    radar.elevation["data"][:] = 0.0
+    radar.range["data"][:] = 0.0
+    radar.altitude["data"] = 100.0 * np.arange(radar.nrays)
+
+    eradar = radar.extract_sweeps([1])
+
+    gate_altitude = eradar.gate_altitude["data"]
+    assert gate_altitude.shape == (5, ngates)
+    expected = np.repeat(100.0 * np.arange(5, 10)[:, np.newaxis], ngates, axis=1)
+    assert_allclose(gate_altitude, expected, atol=1e-3)
 
 
 def test_extract_sweeps_errors():

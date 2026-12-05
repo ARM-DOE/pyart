@@ -483,7 +483,10 @@ def map_to_grid(
 
     # find the grid origin if not given
     if grid_origin is None:
-        if len(radars[0].latitude["data"]) == 1 & len(radars[0].longitude["data"]) == 1:
+        if (
+            len(radars[0].latitude["data"]) == 1
+            and len(radars[0].longitude["data"]) == 1
+        ):
             lat = float(radars[0].latitude["data"].item())
             lon = float(radars[0].longitude["data"].item())
         else:
@@ -547,10 +550,9 @@ def map_to_grid(
             radar.longitude["data"], radar.latitude["data"], projparams
         )
         if (
-            len(radar.latitude["data"])
-            == 1 & len(radar.longitude["data"])
-            == 1 & len(radar.altitude["data"])
-            == 1
+            len(radar.latitude["data"]) == 1
+            and len(radar.longitude["data"]) == 1
+            and len(radar.altitude["data"]) == 1
         ):
             z_disp = float(radar.altitude["data"].item()) - grid_origin_alt
             offsets.append((z_disp, float(y_disp.item()), float(x_disp.item())))
