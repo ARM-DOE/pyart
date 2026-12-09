@@ -70,9 +70,197 @@ def test_join_radar_different_locations():
     assert not np.ma.getmaskarray(agl)[nrays1:].any()
     assert np.allclose(agl[nrays1:], 20.0)
 
+    # masked array inputs with nothing masked give a plain float32 array
+    radar1.altitude_agl = {"data": np.ma.masked_array([10.0])}
+    radar2.altitude_agl = {"data": np.ma.masked_array([20.0], mask=[False])}
+    agl = pyart.util.join_radar(radar1, radar2).altitude_agl["data"]
+    assert not np.ma.isMaskedArray(agl)
+    assert agl.dtype == np.float32
+    assert np.allclose(agl[:nrays1], 10.0)
+    assert np.allclose(agl[nrays1:], 20.0)
+
+    # a masked value masks only the rays of its own site
+    radar2.altitude_agl = {"data": np.ma.masked_array([20.0], mask=[True])}
+    agl = pyart.util.join_radar(radar1, radar2).altitude_agl["data"]
+    assert not np.ma.getmaskarray(agl)[:nrays1].any()
+    assert np.ma.getmaskarray(agl)[nrays1:].all()
+    assert np.allclose(agl[:nrays1], 10.0)
+
+    # per-ray altitude_agl is not joined for two stationary radars
+    radar2.altitude_agl = {"data": np.full(radar2.nrays, 20.0)}
+    assert pyart.util.join_radar(radar1, radar2).altitude_agl is None
+
     # altitude_agl on only one radar can not be joined, so it is dropped
     radar2.altitude_agl = None
     assert pyart.util.join_radar(radar1, radar2).altitude_agl is None
+
+
+def _make_join_radar(rays_per_sweep, nsweeps, moving=False, agl=None):
+    radar = pyart.testing.make_empty_ppi_radar(10, rays_per_sweep, nsweeps)
+    radar.add_field("f1", {"data": np.ones((rays_per_sweep * nsweeps, 10))})
+    if moving:
+        # one location per ray, as on a moving platform
+        nrays = radar.nrays
+        radar.latitude["data"] = np.linspace(30.0, 31.0, nrays)
+        radar.longitude["data"] = np.linspace(-90.0, -89.0, nrays)
+        radar.altitude["data"] = np.linspace(1000.0, 2000.0, nrays)
+    if agl is not None:
+        radar.altitude_agl = {"data": agl}
+    return radar
+
+
+def _check_per_ray_locations(joined, radars):
+    for attr in ("latitude", "longitude", "altitude"):
+        data = getattr(joined, attr)["data"]
+        assert data.shape == (joined.nrays,)
+        assert data.dtype == np.result_type(
+            *[getattr(radar, attr)["data"] for radar in radars]
+        )
+        start = 0
+        for radar in radars:
+            expected = getattr(radar, attr)["data"]
+            assert np.allclose(data[start : start + radar.nrays], expected)
+            start += radar.nrays
+        assert start == joined.nrays
+
+
+@pytest.mark.parametrize("rays_per_sweep", [35, 36])
+@pytest.mark.parametrize("moving_first", [False, True])
+def test_join_radar_stationary_and_moving(rays_per_sweep, moving_first):
+    # 35 rays per sweep gives an odd ray count, 36 an even one
+    stationary = _make_join_radar(36, 2)
+    moving = _make_join_radar(rays_per_sweep, 3, moving=True)
+    radars = [moving, stationary] if moving_first else [stationary, moving]
+
+    joined = pyart.util.join_radar(*radars)
+    assert joined.nrays == stationary.nrays + moving.nrays
+    _check_per_ray_locations(joined, radars)
+    assert joined.altitude_agl is None
+
+    # the first ray belongs to the first radar, the last ray to the second
+    gate_altitude = joined.gate_altitude["data"]
+    gate_z = joined.gate_z["data"]
+    first_alt = np.ravel(radars[0].altitude["data"])[0]
+    last_alt = np.ravel(radars[1].altitude["data"])[-1]
+    assert np.allclose(gate_altitude[0], first_alt + gate_z[0])
+    assert np.allclose(gate_altitude[-1], last_alt + gate_z[-1])
+
+
+def test_join_radar_moving_and_moving():
+    agl1 = np.ma.masked_array(np.arange(105, dtype="float64"), mask=False)
+    agl1[4] = np.ma.masked
+    radar1 = _make_join_radar(35, 3, moving=True, agl=agl1)
+    radar1.latitude["data"] = np.ma.masked_array(radar1.latitude["data"])
+    radar1.latitude["data"][7] = np.ma.masked
+    radar2 = _make_join_radar(36, 2, moving=True, agl=np.full(72, 50.0))
+    radar2.altitude["data"] = np.ma.masked_array(radar2.altitude["data"])
+
+    joined = pyart.util.join_radar(radar1, radar2)
+    assert joined.nrays == 177
+    _check_per_ray_locations(joined, [radar1, radar2])
+    # a missing (masked) location stays masked
+    assert np.flatnonzero(np.ma.getmaskarray(joined.latitude["data"])).tolist() == [7]
+    # a masked array input gives a masked array, plain inputs a plain array
+    assert np.ma.isMaskedArray(joined.altitude["data"])
+    assert not np.ma.is_masked(joined.altitude["data"])
+    assert not np.ma.isMaskedArray(joined.longitude["data"])
+
+    agl = joined.altitude_agl["data"]
+    assert agl.shape == (177,)
+    assert agl.dtype == np.float64
+    assert np.flatnonzero(np.ma.getmaskarray(agl)).tolist() == [4]
+    assert np.allclose(agl[:4], np.arange(4))
+    assert np.allclose(agl[105:], 50.0)
+
+
+@pytest.mark.parametrize("third_first", [False, True])
+def test_join_radar_chained(third_first):
+    radar1 = _make_join_radar(36, 2, agl=np.array([10.0]))
+    radar2 = _make_join_radar(36, 1, agl=np.array([20.0]))
+    radar2.latitude["data"] = np.array([37.0])
+    radar3 = _make_join_radar(35, 1, agl=np.array([30.0]))
+    radar3.longitude["data"] = np.array([-99.0])
+
+    # a two-site join has one location per ray, then joins a third radar
+    joined12 = pyart.util.join_radar(radar1, radar2)
+    radars = [radar3, joined12] if third_first else [joined12, radar3]
+    joined = pyart.util.join_radar(*radars)
+    assert joined.nrays == 72 + 36 + 35
+    _check_per_ray_locations(joined, radars)
+
+    agl12 = np.repeat([10.0, 20.0], [72, 36])
+    agl3 = np.full(35, 30.0)
+    expected = np.append(agl3, agl12) if third_first else np.append(agl12, agl3)
+    agl = joined.altitude_agl["data"]
+    assert agl.shape == (joined.nrays,)
+    assert agl.dtype == np.float64
+    assert np.allclose(agl, expected)
+
+
+def test_join_radar_per_ray_altitude_agl():
+    stationary = _make_join_radar(36, 2, agl=np.array([10.0]))
+    moving_agl = np.ma.masked_array(np.linspace(0.0, 100.0, 105), mask=False)
+    moving_agl[3] = np.ma.masked
+    moving = _make_join_radar(35, 3, moving=True, agl=moving_agl)
+
+    joined = pyart.util.join_radar(stationary, moving)
+    agl = joined.altitude_agl["data"]
+    assert agl.shape == (joined.nrays,)
+    assert agl.dtype == np.float64
+    assert np.allclose(agl[:72], 10.0)
+    assert np.allclose(agl[72:], np.ma.getdata(moving_agl))
+    assert np.flatnonzero(np.ma.getmaskarray(agl)).tolist() == [72 + 3]
+
+    # a missing (masked) single altitude_agl is masked for all its rays
+    stationary.altitude_agl = {"data": np.ma.masked_array([10.0], mask=[True])}
+    agl = pyart.util.join_radar(stationary, moving).altitude_agl["data"]
+    assert np.ma.getmaskarray(agl)[:72].all()
+    assert np.flatnonzero(np.ma.getmaskarray(agl)[72:]).tolist() == [3]
+
+    # plain inputs give a plain array
+    moving.altitude_agl = {"data": np.linspace(0.0, 100.0, 105)}
+    stationary.altitude_agl = {"data": np.array([10.0])}
+    agl = pyart.util.join_radar(stationary, moving).altitude_agl["data"]
+    assert not np.ma.isMaskedArray(agl)
+    assert agl.dtype == np.float64
+
+    # altitude_agl that does not fit the rays, or on one radar only, is dropped
+    moving.altitude_agl = {"data": np.zeros(3)}
+    assert pyart.util.join_radar(stationary, moving).altitude_agl is None
+    moving.altitude_agl = None
+    assert pyart.util.join_radar(stationary, moving).altitude_agl is None
+
+
+def test_join_radar_location_size_mismatch():
+    # a size that is neither one value nor one per ray is appended as before
+    stationary = _make_join_radar(36, 2, agl=np.array([10.0]))
+    moving = _make_join_radar(36, 3, moving=True, agl=np.zeros(3))
+    moving.latitude["data"] = np.array([30.0, 30.5, 31.0])
+
+    joined = pyart.util.join_radar(stationary, moving)
+    expected = np.append(stationary.latitude["data"], [30.0, 30.5, 31.0])
+    assert joined.latitude["data"].shape == (4,)
+    assert np.allclose(joined.latitude["data"], expected)
+    # the locations that fit are joined per ray
+    assert joined.longitude["data"].shape == (joined.nrays,)
+    assert joined.altitude["data"].shape == (joined.nrays,)
+    # altitude_agl that does not fit is set to None, not appended
+    assert joined.altitude_agl is None
+
+
+@pytest.mark.parametrize("rays_per_sweep", [35, 36])
+def test_join_radar_mixed_extract_sweeps(rays_per_sweep):
+    # sweep 1 is the last sweep of the first (stationary) radar. Sweeps of
+    # the second radar also need extract_sweeps to select location per ray
+    # and the other per-ray attributes (antenna_transition) to be joined.
+    stationary = _make_join_radar(36, 2, agl=np.array([10.0]))
+    moving = _make_join_radar(
+        rays_per_sweep, 3, moving=True, agl=np.zeros(rays_per_sweep * 3)
+    )
+    joined = pyart.util.join_radar(stationary, moving)
+    radar = joined.extract_sweeps([1])
+    assert radar.nsweeps == 1
+    assert radar.nrays == 36
 
 
 def test_to_vpt():
