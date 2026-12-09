@@ -125,16 +125,38 @@ def test_instrument_parameters():
 
 
 def test_nyquist_vel():
+    # No ray has a Nyquist value: return None.
     ufile = UFFile(pyart.testing.UF_FILE)
-    ufile.rays[0].field_headers[1].pop("nyquist")
-    assert ufile.get_nyquists() is None
+    try:
+        for header in ufile.rays[0].field_headers:
+            header.pop("nyquist", None)
 
+        assert ufile.get_nyquists() is None
+    finally:
+        ufile.close()
+
+    # One ray has a value and the other does not: return a masked array.
     ufile = UFFile(pyart.testing.UF_FILE)
-    ray = UFRay(ufile.rays[0]._buf)
-    ray.field_headers[1].pop("nyquist")
-    ufile.rays.append(ray)
-    ufile.nrays = 2
-    assert ufile.get_nyquists() is None
+    try:
+        original = ufile.get_nyquists()
+        assert original is not None
+        assert not np.ma.getmaskarray(original)[0]
+        expected = original[0]
+
+        ray = UFRay(ufile.rays[0]._buf)
+        for header in ray.field_headers:
+            header.pop("nyquist", None)
+
+        ufile.rays.append(ray)
+        ufile.nrays = len(ufile.rays)
+
+        result = ufile.get_nyquists()
+
+        assert result is not None
+        np.testing.assert_array_equal(np.ma.getmaskarray(result), [False, True])
+        np.testing.assert_allclose(result[0], expected)
+    finally:
+        ufile.close()
 
 
 def test_datetime():

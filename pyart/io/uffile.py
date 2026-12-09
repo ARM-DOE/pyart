@@ -268,26 +268,30 @@ class UFFile:
 
     def get_nyquists(self):
         """
-        Return an array of Nyquist velocities for each ray in m/s.
+        Return Nyquist velocities for each ray in m/s.
 
-        Returns None if a Nyquist velocity cannot be determined for every ray.
+        Rays with no available Nyquist value are masked. Returns None if
+        no ray has an available value.
         """
-        nyquist = np.empty((self.nrays,), dtype="float32")
+        nyquist = np.ma.masked_all(self.nrays, dtype="float32")
 
-        for ray_index, ray in enumerate(self.rays):
+        for i, ray in enumerate(self.rays):
+            missing = ray.mandatory_header["missing_data_value"]
+
             for field_header in ray.field_headers:
-                if "nyquist" not in field_header:
+                raw_value = field_header.get("nyquist")
+                scale = field_header.get("scale_factor")
+
+                if raw_value is None or scale is None:
+                    continue
+                if raw_value == missing or scale == missing or scale == 0:
                     continue
 
-                scale_factor = field_header["scale_factor"]
-                if scale_factor == 0:
-                    return None
-
-                nyquist[ray_index] = field_header["nyquist"] / scale_factor
+                nyquist[i] = raw_value / float(scale)
                 break
-            else:
-                # No field in this ray has a Nyquist value.
-                return None
+
+        if nyquist.count() == 0:
+            return None
 
         return nyquist
 
