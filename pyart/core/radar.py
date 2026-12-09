@@ -1153,13 +1153,23 @@ def _gate_altitude_data_factory(radar):
 
     def _gate_altitude_data():
         """The function which returns the gate altitudes."""
-        altitude = np.asanyarray(radar.altitude["data"])
-        gate_z = radar.gate_z["data"]
-        if altitude.size == 1:
-            return radar.altitude["data"] + gate_z
-        if gate_z.ndim == 2 and altitude.size == gate_z.shape[0]:
-            # One altitude per ray (moving platform): add it along the rays.
-            return altitude.reshape(-1, 1) + gate_z
-        return np.mean(altitude) + gate_z
+        return _add_altitude_to_gate_z(radar.altitude["data"], radar.gate_z["data"])
 
     return _gate_altitude_data
+
+
+def _add_altitude_to_gate_z(altitude, gate_z):
+    """
+    Return the gate altitudes from the radar altitude and gate_z.
+
+    An altitude with the same shape as gate_z (one per gate) is added gate by
+    gate. A single altitude is added to every gate. One altitude per ray (a
+    moving platform) is added along the rays of a (nrays, ngates) gate_z. Any
+    other shape falls back to the mean altitude. Masked arrays are kept.
+    """
+    alt = np.asanyarray(altitude)
+    if alt.shape == gate_z.shape or alt.size == 1:
+        return altitude + gate_z
+    if gate_z.ndim == 2 and alt.size == gate_z.shape[0]:
+        return alt.reshape(-1, 1) + gate_z
+    return np.mean(alt) + gate_z
