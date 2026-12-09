@@ -251,8 +251,7 @@ def test_join_radar_location_size_mismatch():
 @pytest.mark.parametrize("rays_per_sweep", [35, 36])
 def test_join_radar_mixed_extract_sweeps(rays_per_sweep):
     # sweep 1 is the last sweep of the first (stationary) radar. Sweeps of
-    # the second radar also need extract_sweeps to select location per ray
-    # and the other per-ray attributes (antenna_transition) to be joined.
+    # the second radar also need extract_sweeps to select location per ray.
     stationary = _make_join_radar(36, 2, agl=np.array([10.0]))
     moving = _make_join_radar(
         rays_per_sweep, 3, moving=True, agl=np.zeros(rays_per_sweep * 3)
