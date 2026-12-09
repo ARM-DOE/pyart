@@ -1,28 +1,25 @@
 """
 Low level class for reading Universal Format (UF) files.
-
 """
 
 # This file is part of the Py-ART, the Python ARM Radar Toolkit
 # https://github.com/ARM-DOE/pyart
-
+#
 # Care has been taken to keep this file free from extraneous dependancies
 # so that it can be used by other projects with no/minimal modification.
-
 # Please feel free to use this file in other project provided the license
-# below is followed.  Keeping the above comment lines would also be helpful
+# below is followed. Keeping the above comment lines would also be helpful
 # to direct other back to the Py-ART project and the source of this file.
-
 
 LICENSE = """
 Copyright (c) 2013, UChicago Argonne, LLC
 All rights reserved.
 
-Copyright 2013 UChicago Argonne, LLC. This software was produced under U.S.
-Government contract DE-AC02-06CH11357 for Argonne National Laboratory (ANL),
-which is operated by UChicago Argonne, LLC for the U.S. Department of Energy.
-The U.S. Government has rights to use, reproduce, and distribute this
-software. NEITHER THE GOVERNMENT NOR UCHICAGO ARGONNE, LLC MAKES ANY
+Copyright 2013 UChicago Argonne, LLC. This software was produced under
+U. S. Government contract DE-AC02-06CH11357 for Argonne National Laboratory
+(ANL), which is operated by UChicago Argonne, LLC for the U. S. Department
+of Energy. The U. S. Government has rights to use, reproduce, and distribute
+this software. NEITHER THE GOVERNMENT NOR UCHICAGO ARGONNE, LLC MAKES ANY
 WARRANTY, EXPRESS OR IMPLIED, OR ASSUMES ANY LIABILITY FOR THE USE OF THIS
 SOFTWARE. If software is modified to produce derivative works, such modified
 software should be clearly marked, so as not to confuse it with the version
@@ -32,28 +29,27 @@ Additionally, redistribution and use in source and binary forms, with or
 without modification, are permitted provided that the following conditions
 are met:
 
-    * Redistributions of source code must retain the above copyright
-      notice, this list of conditions and the following disclaimer.
-
-    * Redistributions in binary form must reproduce the above copyright
-      notice, this list of conditions and the following disclaimer in the
-      documentation and/or other materials provided with the distribution.
-
-    * Neither the name of UChicago Argonne, LLC, Argonne National
-      Laboratory, ANL, the U.S. Government, nor the names of its
-      contributors may be used to endorse or promote products derived
-      from this software without specific prior written permission.
+* Redistributions of source code must retain the above copyright notice,
+  this list of conditions and the following disclaimer.
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+* Neither the name of UChicago Argonne, LLC, Argonne National Laboratory,
+  ANL, the U. S. Government, nor the names of its contributors may be used
+  to endorse or promote products derived from this software without specific
+  prior written permission.
 
 THIS SOFTWARE IS PROVIDED BY UCHICAGO ARGONNE, LLC AND CONTRIBUTORS "AS IS"
 AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL UCHICAGO ARGONNE, LLC OR CONTRIBUTORS BE LIABLE
-FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
-CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
-OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL UCHICAGO ARGONNE, LLC OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
 """
 
 import datetime
@@ -76,18 +72,20 @@ class UFFile:
     rays : list of UFRay objects
         List of rays within the UF file.
     nrays, nsweeps : int
-        Number of rays and sweep in the file.
+        Number of rays and sweeps in the file.
     ray_sweep_numbers : array
         Sweep number of each ray in the file.
     first_ray_in_sweep, last_ray_in_sweep : array
         Indices of the first and last ray in each sweep.
-
+    field_names : list of bytes
+        Ordered union of UF field data type codes across all rays.
+    ngates : int
+        Maximum number of gates in any field in any ray.
     """
 
     def __init__(self, filename):
-        """initialize."""
-
-        # open the file if file object not passed
+        """Initialize."""
+        # Open the file if a file object was not passed.
         if hasattr(filename, "read"):
             fobj = filename
         else:
@@ -95,44 +93,61 @@ class UFFile:
         self._fh = fobj
 
         # UF files come in three 'flavors' depending upon the size of the
-        # padding around each record.  True UF files contain no padding
-        # and start with the mandatory header of the first ray.  Other UF
+        # padding around each record. True UF files contain no padding
+        # and start with the mandatory header of the first ray. Other UF
         # files contain a 2 or 4-byte padding immediately before and after
-        # each record.  The values in this padding can used to determine the
-        # size of each record, but is not used here, rather the size indicated
-        # by the 'record_length' structure elements is used.
+        # each record. The values in this padding can be used to determine
+        # the size of each record, but are not used here; rather the size
+        # indicated by the 'record_length' structure element is used.
 
-        # determine padding around records
+        # Determine padding around records.
         buf = fobj.read(8)
         try:
             padding = buf.index(b"UF")
         except ValueError:
             raise OSError("file in not a valid UF file")
 
-        # read in the records, store as a list of rays
+        # Read in the records, store as a list of rays.
         self.rays = []
-        while len(buf) == 8:  # read until EOF reached
-            # record size stored as a 2-byte int start at byte 2
+        while len(buf) == 8:  # Read until EOF reached.
+            # Record size stored as a 2-byte int starting at byte 2.
             record_size = struct.unpack(">h", buf[padding + 2 : padding + 4])[0] * 2
 
-            # read in full record
+            # Read in full record.
             bytes_read = len(buf) - padding
             bytes_to_read = record_size - bytes_read
             record = buf[-bytes_read:] + fobj.read(bytes_to_read)
 
-            # convert record into UFRay
+            # Convert record into UFRay.
             self.rays.append(UFRay(record))
 
-            # read post record padding
+            # Read post-record padding.
             fobj.read(padding)
 
-            # read in the first eight bytes of the next record
+            # Read in the first eight bytes of the next record.
             buf = fobj.read(8)
 
-        # determine volume size statistics
+        # Determine volume size statistics.
         self.nrays = len(self.rays)
 
-        # determine sweep information
+        # Ordered union of field names across all rays. Names encountered in
+        # the first ray retain their original positions when they are unique.
+        self.field_names = []
+        seen = set()
+        for ray in self.rays:
+            for name in ray.field_names:
+                if name not in seen:
+                    seen.add(name)
+                    self.field_names.append(name)
+
+        # All fields must use the same range dimension in the Radar object.
+        # Shorter rows are masked by get_field_data.
+        self.ngates = max(
+            (len(field_data) for ray in self.rays for field_data in ray.field_raw_data),
+            default=0,
+        )
+
+        # Determine sweep information.
         self.ray_sweep_numbers = self._get_ray_sweep_numbers()
         self.nsweeps = len(np.unique(self.ray_sweep_numbers))
         first_ray_in_sweep, last_ray_in_sweep = self._get_sweep_limits()
@@ -155,33 +170,66 @@ class UFFile:
         first_ray_in_sweep = np.empty(self.nsweeps, dtype="int32")
         last_ray_in_sweep = np.empty(self.nsweeps, dtype="int32")
         unique_sweep_numbers = np.unique(self.ray_sweep_numbers)
+
         for i, sweep_number in enumerate(unique_sweep_numbers):
             matches = np.where(self.ray_sweep_numbers == sweep_number)
             first_ray_in_sweep[i] = matches[0][0]
             last_ray_in_sweep[i] = matches[0][-1]
+
         return first_ray_in_sweep, last_ray_in_sweep
 
     def get_field_data(self, field_number):
-        """Return a 2D array of scale/masked field data for the volume."""
-        # Assumes that no rays contain more gates than the first ray and
-        # that the missing_data_value and scale_factor are identical for all
-        # rays.  Additional the order and number of the fields are assumed to
-        # be identical between rays.
-        first_ray = self.rays[0]
-        ngates = len(first_ray.field_raw_data[field_number])
-        missing_data_value = first_ray.mandatory_header["missing_data_value"]
-        scale_factor = first_ray.field_headers[field_number]["scale_factor"]
+        """
+        Return a 2D array of scaled/masked field data for the volume.
 
-        raw_data = np.empty((self.nrays, ngates), "int16")
-        for i, ray in enumerate(self.rays):
-            ray_data = ray.field_raw_data[field_number]
-            bins = len(ray_data)
-            raw_data[i, :bins] = ray.field_raw_data[field_number]
-            raw_data[i, bins:] = missing_data_value
+        Parameters
+        ----------
+        field_number : int
+            Index into ``self.field_names``.
 
-        data = raw_data / float(scale_factor)
-        mask = raw_data == missing_data_value
-        return np.ma.masked_array(data, mask)
+        Returns
+        -------
+        data : numpy.ma.MaskedArray
+            Array with shape ``(nrays, ngates)``. Rays that do not contain
+            the field are fully masked. Gates beyond the available data in a
+            shorter ray are also masked.
+
+        Notes
+        -----
+        Fields are matched between rays using their UF data type codes, not
+        their positions within the rays. Scaling and missing-data values are
+        taken from each ray.
+        """
+        name = self.field_names[field_number]
+
+        # Initially mask everything. This covers missing fields and gates
+        # beyond the end of a shorter ray.
+        raw_data = np.zeros((self.nrays, self.ngates), dtype="int16")
+        mask = np.ones((self.nrays, self.ngates), dtype=bool)
+        scale_factors = np.ones(self.nrays, dtype="float64")
+
+        for ray_index, ray in enumerate(self.rays):
+            field_index = ray.field_index.get(name)
+            if field_index is None:
+                continue
+
+            ray_data = ray.field_raw_data[field_index]
+            scale_factor = ray.field_headers[field_index]["scale_factor"]
+
+            if scale_factor == 0:
+                raise ValueError(
+                    f"Zero scale factor for UF field {name!r} " f"in ray {ray_index}"
+                )
+
+            count = len(ray_data)
+            raw_data[ray_index, :count] = ray_data
+            scale_factors[ray_index] = scale_factor
+
+            missing_value = ray.mandatory_header["missing_data_value"]
+            mask[ray_index, :count] = ray_data == missing_value
+
+        data = raw_data.astype("float64") / scale_factors[:, np.newaxis]
+        return np.ma.masked_array(data, mask=mask)
 
     def get_azimuths(self):
         """Return an array of azimuth angles for each ray in degrees."""
@@ -220,22 +268,27 @@ class UFFile:
 
     def get_nyquists(self):
         """
-        Return an array of nyquist velocities for each ray in m/s.
+        Return an array of Nyquist velocities for each ray in m/s.
 
-        Returns None if nyquist velocities cannot be determined for all rays.
+        Returns None if a Nyquist velocity cannot be determined for every ray.
         """
-        field_headers = self.rays[0].field_headers
-        try:
-            field_idx = ["nyquist" in fh for fh in field_headers].index(True)
-        except ValueError:
-            return None  # True not in list
         nyquist = np.empty((self.nrays,), dtype="float32")
-        for i, ray in enumerate(self.rays):
-            scale = ray.field_headers[field_idx]["scale_factor"]
-            try:
-                nyquist[i] = ray.field_headers[field_idx]["nyquist"] / scale
-            except KeyError:
-                return None  # nyquist not in field header
+
+        for ray_index, ray in enumerate(self.rays):
+            for field_header in ray.field_headers:
+                if "nyquist" not in field_header:
+                    continue
+
+                scale_factor = field_header["scale_factor"]
+                if scale_factor == 0:
+                    return None
+
+                nyquist[ray_index] = field_header["nyquist"] / scale_factor
+                break
+            else:
+                # No field in this ray has a Nyquist value.
+                return None
+
         return nyquist
 
     def get_sweep_fixed_angles(self):
@@ -267,37 +320,39 @@ class UFRay:
 
     Parameters
     ----------
-    record : str
+    record : bytes
         Byte string containing the binary data for a UF ray.
 
     Attributes
     ----------
-    mandatory_header : dic
+    mandatory_header : dict
         Mandatory header.
-    optional_header : dic or None
+    optional_header : dict or None
         Optional header or None if no optional header exists in the record.
-    data_header : dic
+    data_header : dict
         Data header.
     field_positions : list
         List of dictionaries containing the data type and data position.
+    field_names : list of bytes
+        UF field data type codes in their order in this ray.
+    field_index : dict
+        Mapping from UF field data type code to its index in this ray.
     field_headers : list
         List of field header dictionaries for all fields in the ray.
     field_raw_data : list
-        List containing array of raw field data for each field in the ray.
-    _buf : str
+        List containing arrays of raw field data for each field in the ray.
+    _buf : bytes
         Bytes which make up the record.
-
     """
 
     def __init__(self, record):
-        """Initalize the object."""
-
+        """Initialize the object."""
         self._buf = record
 
-        # read in the mandatory header
+        # Read in the mandatory header.
         self.mandatory_header = _unpack_from_buf(self._buf, 0, UF_MANDATORY_HEADER)
 
-        # read in optional header (if present)
+        # Read in optional header, if present.
         self.optional_header = None
         if self.mandatory_header["offset_optional_header"] != 0:
             offset = (self.mandatory_header["offset_optional_header"] - 1) * 2
@@ -305,23 +360,26 @@ class UFRay:
                 self._buf, offset, UF_OPTIONAL_HEADER
             )
 
-        # read in data header
+        # Read in data header.
         offset = (self.mandatory_header["offset_data_header"] - 1) * 2
         self.data_header = _unpack_from_buf(self._buf, offset, UF_DATA_HEADER)
 
-        # read in field position information
+        # Read in field position information.
         self.field_positions = [
             _unpack_from_buf(self._buf, offset + 6 + i * 4, UF_FIELD_POSITION)
             for i in range(self.data_header["record_nfields"])
         ]
 
-        # read field headers and data
+        # Field names and their indices within this ray. These are used to
+        # match fields across rays even when their order changes.
+        self.field_names = [position["data_type"] for position in self.field_positions]
+        self.field_index = {name: index for index, name in enumerate(self.field_names)}
+
+        # Read field headers and data.
         self.field_headers = []
         self.field_raw_data = [
             self.get_field_data(i) for i in range(self.data_header["record_nfields"])
         ]
-
-        return
 
     def get_field_data(self, field_number):
         """
@@ -335,7 +393,7 @@ class UFRay:
         self.field_headers.append(field_header)
         data_offset = (field_header["data_offset"] - 1) * 2
 
-        # read in field specific parameters
+        # Read in field-specific parameters.
         if position["data_type"] in [b"VF", b"VE", b"VR", b"VT", b"VP"]:
             if (data_offset - offset) == 42:
                 vel_header = _unpack_from_buf(self._buf, offset + 38, UF_FSI_VEL)
@@ -349,15 +407,17 @@ class UFRay:
         """Return a datetime object for the ray."""
         year = self.mandatory_header["year"]
         if year < 1900:
-            year += 2000  # years after 2000, 11 -> 2011
+            year += 2000  # Years after 2000, 11 -> 2011.
+
         month = self.mandatory_header["month"]
         day = self.mandatory_header["day"]
         hour = self.mandatory_header["hour"]
         minute = self.mandatory_header["minute"]
         second = self.mandatory_header["second"]
+
         if hour == 24:
             # Some UF writers incorrectly specify midnight as 24:00:00
-            # rather than 00:00:00.  Handle this case explicitly
+            # rather than 00:00:00. Handle this case explicitly.
             assert minute == 0
             assert second == 0
             hour = 23
@@ -381,7 +441,6 @@ class UFRay:
         longitude = lon_deg + (lon_min + lon_sec / 60.0) / 60.0
 
         height = self.mandatory_header["height_above_sea_level"]
-
         return latitude, longitude, height
 
 
@@ -397,8 +456,8 @@ def _unpack_from_buf(buf, pos, structure):
 
 
 def _unpack_structure(string, structure):
-    """Unpack a structure from a string"""
-    fmt = ">" + "".join([i[1] for i in structure])  # UF is big-endian
+    """Unpack a structure from a string."""
+    fmt = ">" + "".join([i[1] for i in structure])  # UF is big-endian.
     lst = struct.unpack(fmt, string)
     return dict(zip([i[0] for i in structure], lst))
 
@@ -409,10 +468,10 @@ def _unpack_structure(string, structure):
 # data exchange format. The Bulletin of the American Meteorological Society,
 # Vol 61, No. 11, pp1401-1404. Nov 1980
 #
-# This report is difficult to obtain as it is not available electronically from
-# the American Meteorological Society.
+# This report is difficult to obtain as it is not available electronically
+# from the American Meteorological Society.
 #
-# A modern descriptions of the format that can be found at:
+# A modern description of the format can be found at:
 # http://www.ral.ucar.edu/projects/titan/docs/radial_formats/UfDoc.txt
 #
 # Additionally Appendix C of the Vaisala Programmer's Manual contains a
@@ -495,8 +554,8 @@ UF_FIELD_HEADER = (
     ("pulse_width_m", INT16),
     ("beam_width_h", INT16),  # degrees * 64
     ("beam_width_v", INT16),  # degrees * 64
-    ("bandwidth", INT16),  # Reciever bandwidth in MHz * 16
-    ("polarization", INT16),  # 1: hort, 2: vert 3: circular, 4: ellip
+    ("bandwidth", INT16),  # Receiver bandwidth in MHz * 16
+    ("polarization", INT16),  # 1: hort, 2: vert, 3: circular, 4: ellip
     ("wavelength_cm", INT16),  # cm * 64
     ("sample_size", INT16),
     ("threshold_data", "2s"),
@@ -512,8 +571,8 @@ UF_FSI_VEL = (
     ("spare", INT16),
 )
 
-# This structure is defined but not used in Py-ART
-# No sample file which contain the structure could be found.
+# This structure is defined but not used in Py-ART.
+# No sample file which contains the structure could be found.
 UF_FSI_DM = (
     ("radar_constant", INT16),
     ("noise_power", INT16),
