@@ -988,15 +988,20 @@ class Radar:
 
         def loc_select(dic):
             """
-            Ray selector for a location dictionary: the selected rays when
-            it has one value per ray (moving platform), otherwise None so a
-            single (stationary) value is copied as is.
+            Selector for a location dictionary: the selected rays when it
+            has one value per ray (moving platform), the selected sweeps
+            when it has one value per sweep, otherwise None so a single
+            (stationary) value is copied as is.
             """
             if dic is None or dic.get("data") is None:
                 return None
             size = np.size(dic["data"])
-            if size != 1 and size == self.nrays:
+            if size == 1:
+                return None
+            if size == self.nrays:
                 return rays
+            if size == self.nsweeps:
+                return sweeps
             return None
 
         # create new dictionaries
