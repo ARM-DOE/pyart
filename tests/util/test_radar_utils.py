@@ -311,6 +311,41 @@ def test_subset_radar():
     assert list(radarcut.fields) == ["f1"]
 
 
+def test_subset_radar_moving_platform_location():
+    # per-ray location follows the rays kept (and reordered) by subset_radar
+    radar = pyart.testing.make_empty_ppi_radar(10, 5, 3)
+    radar.add_field("f1", {"data": np.ones((radar.nrays, radar.ngates))})
+    radar.fixed_angle["data"] = np.array([0.5, 1.5, 2.5], dtype="float32")
+    radar.elevation["data"] = np.repeat(radar.fixed_angle["data"], 5)
+    radar.azimuth["data"] = np.tile([144.0, 216.0, 288.0, 0.0, 72.0], 3)
+    radar.latitude["data"] = 36.0 + 0.01 * np.arange(radar.nrays)
+    radar.longitude["data"] = -97.0 - 0.01 * np.arange(radar.nrays)
+    radar.altitude["data"] = 200.0 + 10.0 * np.arange(radar.nrays)
+    # subset_radar does not subset antenna_transition, which would set the
+    # size of the time dimension in the written file
+    radar.antenna_transition = None
+
+    radarcut = pyart.util.radar_utils.subset_radar(
+        radar, ["f1"], ele_min=1.5, ele_max=1.5, azi_min=50, azi_max=250
+    )
+
+    # sweep 1, azimuths 72, 144 and 216 are source rays 9, 5 and 6
+    rays = [9, 5, 6]
+    assert radarcut.nrays == 3
+    np.testing.assert_allclose(radarcut.azimuth["data"], [72.0, 144.0, 216.0])
+    for name in ["latitude", "longitude", "altitude"]:
+        np.testing.assert_allclose(
+            getattr(radarcut, name)["data"],
+            getattr(radar, name)["data"][rays],
+            err_msg=name,
+        )
+
+    with pyart.testing.InTemporaryDirectory():
+        pyart.io.write_cfradial("tmp_subset.nc", radarcut)
+        radar2 = pyart.io.read_cfradial("tmp_subset.nc")
+    np.testing.assert_allclose(radar2.latitude["data"], radar.latitude["data"][rays])
+
+
 def test_ma_broadcast_to():
     buf = np.ma.zeros(5)
     buf.mask = [1, 1, 0, 0, 0]
