@@ -564,3 +564,41 @@ def test__update_along_coord_metadata(test_radar):
     assert acoord.time["data"] == time_offset
     assert acoord.elevation["data"] == [5]
     assert acoord.azimuth["data"] == [200]
+
+
+@pytest.fixture
+def moving_radar():
+    # moving platform: one location value per ray
+    radar = pyart.testing.make_empty_ppi_radar(200, 36, 2)
+    radar.range["data"] *= 100
+    radar.elevation["data"] = np.ones(radar.elevation["data"].shape) * 10.0
+    radar.fixed_angle["data"] = np.array([10.0, 20.0])
+    radar.latitude["data"] = 36.0 + 0.01 * np.arange(radar.nrays)
+    radar.longitude["data"] = -97.0 - 0.01 * np.arange(radar.nrays)
+    radar.altitude["data"] = 300.0 + 1.0 * np.arange(radar.nrays)
+    radar.altitude_agl = {"data": 50.0 + 1.0 * np.arange(radar.nrays)}
+    refl = np.tile(0.1 * np.arange(radar.ngates), (radar.nrays, 1))
+    radar.add_field("reflectivity", {"data": refl})
+    return radar
+
+
+@pytest.mark.parametrize(
+    "func, kwargs, ray",
+    [
+        ("compute_qvp", {"angle": 1}, 36),  # first ray of sweep 1
+        ("compute_rqvp", {}, 0),  # first ray of the volume
+    ],
+)
+def test_profile_moving_platform_location(moving_radar, func, kwargs, ray):
+    # profiles from a moving platform keep one location, from the first
+    # ray of the data they are computed from
+    compute = getattr(pyart.retrieve, func)
+    qvp = None
+    nprofiles = 3
+    for _ in range(nprofiles):
+        qvp = compute(moving_radar, ["reflectivity"], hmax=5000, qvp=qvp, **kwargs)
+    assert qvp.nrays == nprofiles
+    for name in ["latitude", "longitude", "altitude", "altitude_agl"]:
+        data = getattr(qvp, name)["data"]
+        assert data.shape == (1,), name
+        assert_almost_equal(data[0], getattr(moving_radar, name)["data"][ray])
