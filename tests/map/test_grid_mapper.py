@@ -369,3 +369,23 @@ def test_map_to_grid_mismatched_location_sizes(sizes, grid_origin):
         np.ma.getmaskarray(grids["reflectivity"]),
         np.ma.getmaskarray(expected["reflectivity"]),
     )
+
+
+def test_map_to_grid_extracted_sweep_per_ray_longitude():
+    # scalar latitude and altitude, per-ray longitude, odd ray count
+    def sweep_radar(per_ray):
+        radar = pyart.testing.make_empty_ppi_radar(20, 45, 3)
+        radar.range["data"] = np.linspace(0, 1000, 20)
+        radar.azimuth["data"] = np.tile(np.arange(45) * 8.0, 3)
+        radar.add_field(
+            "reflectivity", {"data": np.full((radar.nrays, radar.ngates), 10.0)}
+        )
+        if per_ray:
+            radar.longitude["data"] = np.full(radar.nrays, -97.5)
+        return radar.extract_sweeps([1])
+
+    expected = pyart.map.map_to_grid((sweep_radar(False),), **COMMON_MAP_TO_GRID_ARGS)
+    radar = sweep_radar(True)
+    assert radar.longitude["data"].shape == (45,)
+    grids = pyart.map.map_to_grid((radar,), **COMMON_MAP_TO_GRID_ARGS)
+    assert_almost_equal(grids["reflectivity"], expected["reflectivity"])
