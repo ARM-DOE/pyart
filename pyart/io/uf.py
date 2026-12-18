@@ -115,10 +115,10 @@ def read_uf(
 
     # range
     _range = filemetadata("range")
-    # assume that the number of gates and spacing from the first ray is
-    # representative of the entire volume
+    # All field arrays use the maximum gate count in the file.
+    # Range start and spacing still come from the first field header.
     field_header = first_ray.field_headers[0]
-    ngates = field_header["nbins"]
+    ngates = ufile.ngates
     step = field_header["range_spacing_m"]
     # this gives distances to the center of each gate, remove step/2 for start
     start = (
@@ -178,11 +178,12 @@ def read_uf(
 
     # fields
     fields = {}
-    for uf_field_number, uf_field_dic in enumerate(first_ray.field_positions):
-        uf_field_name = uf_field_dic["data_type"].decode("ascii")
+    for uf_field_number, uf_field_bytes in enumerate(ufile.field_names):
+        uf_field_name = uf_field_bytes.decode("ascii")
         field_name = filemetadata.get_field_name(uf_field_name)
         if field_name is None:
             continue
+
         field_dic = filemetadata(field_name)
         field_dic["data"] = ufile.get_field_data(uf_field_number)
         field_dic["_FillValue"] = get_fillvalue()
