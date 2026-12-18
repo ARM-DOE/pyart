@@ -16,6 +16,7 @@ except ImportError:
 
 from ..config import get_metadata
 from ..exceptions import MissingOptionalDependency
+from .radar import _add_altitude_to_gate_z
 from .transforms import antenna_vectors_to_cartesian, cartesian_to_geographic
 
 
@@ -520,10 +521,7 @@ def _gate_lon_lat_data_factory(radar):
 
 def _gate_altitude_data_factory(radar):
     """Return a function which returns the gate altitudes."""
-    try:
-        alt = radar.altitude.values + radar.gate_z.values
-    except ValueError:
-        alt = np.mean(radar.altitude.values) + radar.gate_z.values
+    alt = _add_altitude_to_gate_z(radar.altitude.values, radar.gate_z.values)
     gate_altitude_dict = get_metadata("gate_altitude")
     radar["gate_altitude"] = xr.DataArray(
         alt, dims=("time", "range"), attrs=gate_altitude_dict

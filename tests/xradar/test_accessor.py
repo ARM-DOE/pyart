@@ -381,6 +381,49 @@ def test_init_gate_altitude_alias(filename=filename):
     )
 
 
+def _moving_platform_xradar(tmp_path, ngates, altitude):
+    """Xradar from a CfRadial1 file with one altitude per ray."""
+    nrays = len(altitude)
+    radar = pyart.testing.make_empty_ppi_radar(ngates, nrays, 1)
+    radar.azimuth["data"] = np.roll(np.linspace(0, 315, nrays), 3)
+    radar.time["data"] = np.arange(nrays, dtype="float64")
+    radar.range["data"] = 100.0 * np.arange(1, ngates + 1)
+    radar.add_field("reflectivity", {"data": np.ones((nrays, ngates))})
+    pyart.io.write_cfradial(tmp_path / "radar.nc", radar)
+    with xr.open_dataset(tmp_path / "radar.nc", decode_times=False) as ds:
+        ds = ds.load()
+    ds["altitude"] = ("time", altitude)
+    ds.to_netcdf(tmp_path / "moving.nc")
+    dtree = xd.io.open_cfradial1_datatree(tmp_path / "moving.nc", optional=False)
+    return pyart.xradar.Xradar(dtree)
+
+
+@pytest.mark.parametrize("ngates", [5, 1, 8])
+def test_gate_altitude_per_ray_uses_mean(tmp_path, ngates):
+    # moving platform file: the per-ray altitude on the root node is in file
+    # order, not the combined ray order, so the mean altitude is used
+    nrays = 8
+    altitude = 200.0 + 10.0 * np.arange(nrays)
+    xradar = _moving_platform_xradar(tmp_path, ngates, altitude)
+    expected = 235.0 + xradar.gate_z["data"]
+    assert xradar.gate_altitude["data"].shape == (nrays, ngates)
+    assert_allclose(xradar.gate_altitude["data"], expected)
+    alt = xradar.get_gate_lat_lon_alt(0, reset_gate_coords=True)[2]
+    assert_allclose(alt, expected)
+
+
+def test_gate_altitude_per_ray_mean_ignores_nan(tmp_path):
+    # one missing altitude must not turn every gate altitude into NaN
+    altitude = 200.0 + 10.0 * np.arange(8)
+    altitude[2] = np.nan
+    xradar = _moving_platform_xradar(tmp_path, 5, altitude)
+    expected = np.nanmean(altitude) + xradar.gate_z["data"]
+    assert not np.isnan(xradar.gate_altitude["data"]).any()
+    assert_allclose(xradar.gate_altitude["data"], expected)
+    alt = xradar.get_gate_lat_lon_alt(0, reset_gate_coords=True)[2]
+    assert_allclose(alt, expected)
+
+
 def test_xgrid_projection_proj():
     grid = pyart.testing.make_target_grid()
 
