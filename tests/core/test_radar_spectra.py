@@ -51,6 +51,34 @@ def test_gate_altitude():
 
 
 @pytest.mark.skipif(not _XARRAY_AVAILABLE, reason="Xarray is not installed.")
+@pytest.mark.parametrize("ngates", [5, 1, 4])
+def test_gate_altitude_per_ray(ngates):
+    # moving platform: one altitude per ray is added along the rays
+    radar = pyart.testing.make_empty_spectra_radar(4, ngates, 2)
+    radar.ds["elevation"] = xr.DataArray(np.full(4, 10.0), dims="time")
+    radar.ds["range"] = xr.DataArray(1000.0 * np.arange(1, ngates + 1), dims="range")
+    radar.init_gate_x_y_z()
+    altitude = np.arange(4, dtype="float64") * 100.0
+    radar.ds["altitude"] = xr.DataArray(altitude, dims="time")
+    radar.init_gate_altitude()
+
+    gate_altitude = radar.gate_altitude.values
+    assert gate_altitude.shape == (4, ngates)
+    assert_allclose(gate_altitude, altitude[:, np.newaxis] + radar.gate_z.values)
+
+
+@pytest.mark.skipif(not _XARRAY_AVAILABLE, reason="Xarray is not installed.")
+@pytest.mark.parametrize("ngates", [5, 1, 4])
+def test_gate_altitude_per_gate(ngates):
+    # an altitude with the same shape as gate_z is added gate by gate
+    radar = pyart.testing.make_empty_spectra_radar(4, ngates, 2)
+    altitude = np.arange(4 * ngates, dtype="float64").reshape(4, ngates) * 10.0
+    radar.ds["altitude"] = xr.DataArray(altitude, dims=("time", "range"))
+    radar.init_gate_altitude()
+    assert_allclose(radar.gate_altitude.values, altitude + radar.gate_z.values)
+
+
+@pytest.mark.skipif(not _XARRAY_AVAILABLE, reason="Xarray is not installed.")
 def test_gate_x_y_z():
     radar = pyart.testing.make_empty_spectra_radar(5, 5, 2)
     radar.ds["azimuth"] = xr.DataArray(np.array([0, 90, 180, 270, 0]), dims="time")

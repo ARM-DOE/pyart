@@ -38,7 +38,7 @@ in_field_offset = mdvfile.field_headers[FIELD_NUMBER]["field_data_offset"]
 fdata = ((mdvfile.read_a_field(FIELD_NUMBER) - bias) / scale)[0, :, :NGATES]
 mdvfile.close()
 
-fdata_str = fdata.astype("uint16").byteswap().tostring()
+fdata_str = fdata.astype("uint16").byteswap().tobytes()
 uncompressed_data_size = len(fdata_str)
 fileobj = StringIO.StringIO()
 gzipfile = gzip.GzipFile(fileobj=fileobj, mode="w")

@@ -986,11 +986,23 @@ class Radar:
             [range(s, s + e) for s, e in zip(ssri, ray_count)]
         ).astype("int32")
 
-        # radar location attribute dictionary selector
-        if len(self.altitude["data"]) == 1:
-            loc_select = None
-        else:
-            loc_select = sweeps
+        def loc_select(dic):
+            """
+            Selector for a location dictionary: the selected rays when it
+            has one value per ray (moving platform), the selected sweeps
+            when it has one value per sweep, otherwise None so a single
+            (stationary) value is copied as is.
+            """
+            if dic is None or dic.get("data") is None:
+                return None
+            size = np.size(dic["data"])
+            if size == 1:
+                return None
+            if size == self.nrays:
+                return rays
+            if size == self.nsweeps:
+                return sweeps
+            return None
 
         # create new dictionaries
         time = mkdic(self.time, rays)
@@ -1002,10 +1014,10 @@ class Radar:
         metadata = mkdic(self.metadata, None)
         scan_type = str(self.scan_type)
 
-        latitude = mkdic(self.latitude, loc_select)
-        longitude = mkdic(self.longitude, loc_select)
-        altitude = mkdic(self.altitude, loc_select)
-        altitude_agl = mkdic(self.altitude_agl, loc_select)
+        latitude = mkdic(self.latitude, loc_select(self.latitude))
+        longitude = mkdic(self.longitude, loc_select(self.longitude))
+        altitude = mkdic(self.altitude, loc_select(self.altitude))
+        altitude_agl = mkdic(self.altitude_agl, loc_select(self.altitude_agl))
 
         sweep_number = mkdic(self.sweep_number, sweeps)
         sweep_mode = mkdic(self.sweep_mode, sweeps)
@@ -1153,9 +1165,23 @@ def _gate_altitude_data_factory(radar):
 
     def _gate_altitude_data():
         """The function which returns the gate altitudes."""
-        try:
-            return radar.altitude["data"] + radar.gate_z["data"]
-        except ValueError:
-            return np.mean(radar.altitude["data"]) + radar.gate_z["data"]
+        return _add_altitude_to_gate_z(radar.altitude["data"], radar.gate_z["data"])
 
     return _gate_altitude_data
+
+
+def _add_altitude_to_gate_z(altitude, gate_z):
+    """
+    Return the gate altitudes from the radar altitude and gate_z.
+
+    An altitude with the same shape as gate_z (one per gate) is added gate by
+    gate. A single altitude is added to every gate. One altitude per ray (a
+    moving platform) is added along the rays of a (nrays, ngates) gate_z. Any
+    other shape falls back to the mean altitude. Masked arrays are kept.
+    """
+    alt = np.asanyarray(altitude)
+    if alt.shape == gate_z.shape or alt.size == 1:
+        return altitude + gate_z
+    if gate_z.ndim == 2 and alt.size == gate_z.shape[0]:
+        return alt.reshape(-1, 1) + gate_z
+    return np.mean(alt) + gate_z

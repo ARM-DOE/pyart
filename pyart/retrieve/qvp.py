@@ -1671,8 +1671,21 @@ def _create_qvp_object(
     qvp.azimuth["data"] = np.array([], dtype="float64")
     qvp.elevation["data"] = np.array([], dtype="float64")
     qvp.nrays = 0
+    _keep_first_location(qvp)
 
     return qvp
+
+
+def _keep_first_location(obj):
+    """
+    Keep only the first location value of a moving platform source, so the
+    location of a profile object does not depend on the source ray count.
+
+    """
+    for attr in ("latitude", "longitude", "altitude", "altitude_agl"):
+        dic = getattr(obj, attr, None)
+        if dic is not None and np.size(dic["data"]) > 1:
+            dic["data"] = np.ravel(dic["data"])[:1]
 
 
 def _create_along_coord_object(

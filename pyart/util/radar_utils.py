@@ -4,6 +4,7 @@ Functions for working radar instances.
 """
 
 import copy
+from collections.abc import Mapping
 
 import numpy as np
 import numpy.ma as ma
@@ -406,6 +407,14 @@ def subset_radar(
     radar_aux.time["data"] = radar_aux.time["data"][ind_rays]
     radar_aux.azimuth["data"] = radar_aux.azimuth["data"][ind_rays]
     radar_aux.elevation["data"] = radar_aux.elevation["data"][ind_rays]
+    # per-ray location (moving platform) follows the selected rays
+    for attr in ("latitude", "longitude", "altitude", "altitude_agl"):
+        loc = getattr(radar_aux, attr)
+        if loc is None or loc.get("data") is None:
+            continue
+        size = np.size(loc["data"])
+        if size != 1 and size == radar_aux.nrays:
+            loc["data"] = loc["data"][ind_rays]
     radar_aux.init_gate_x_y_z()
     radar_aux.init_gate_longitude_latitude()
     radar_aux.init_gate_altitude()
@@ -444,6 +453,56 @@ def subset_radar(
     return radar_aux
 
 
+# Radar attributes with one value per ray (the time dimension), other than
+# time, azimuth, elevation, the fields and the radar location.
+_RAY_ATTRIBUTES = (
+    "scan_rate",
+    "antenna_transition",
+    "rotation",
+    "tilt",
+    "roll",
+    "drift",
+    "heading",
+    "pitch",
+    "heading_change_rate",
+    "pitch_change_rate",
+    "roll_change_rate",
+    "eastward_velocity",
+    "northward_velocity",
+    "vertical_velocity",
+    "eastward_wind",
+    "northward_wind",
+    "vertical_wind",
+    "georefs_applied",
+)
+
+
+def _join_data(dic1, dic2, len1, len2):
+    """
+    Join the data of two dictionaries along the first dimension.
+
+    Returns a copy of dic1 with the joined data, or None if either is not a
+    dictionary or the data do not have lengths len1 and len2. Masks are kept.
+
+    """
+    if not isinstance(dic1, Mapping) or not isinstance(dic2, Mapping):
+        return None
+    data1 = dic1.get("data")
+    data2 = dic2.get("data")
+    if np.ndim(data1) == 0 or np.ndim(data2) == 0:
+        return None
+    shape1 = np.shape(data1)
+    shape2 = np.shape(data2)
+    if shape1[0] != len1 or shape2[0] != len2 or shape1[1:] != shape2[1:]:
+        return None
+    new_dic = dic1.copy() if hasattr(dic1, "copy") else dict(dic1)
+    if ma.isMaskedArray(data1) or ma.isMaskedArray(data2):
+        new_dic["data"] = ma.concatenate([data1, data2])
+    else:
+        new_dic["data"] = np.concatenate([data1, data2])
+    return new_dic
+
+
 def join_radar(radar1, radar2):
     """
     Combine two radar instances into one.
@@ -454,6 +513,14 @@ def join_radar(radar1, radar2):
         Radar object.
     radar2 : Radar
         Radar object.
+
+    Notes
+    -----
+    Per-ray attributes, such as antenna_transition, scan_rate and the
+    platform attributes (heading, roll, pitch and others), are joined when
+    both radars have them with one value per ray, and set to None otherwise.
+    A value on radar1 that is not a dictionary is kept. sweep_metadata is
+    joined per sweep, or set to None if any entry can not be joined.
 
     """
     # must have same gate spacing
@@ -488,6 +555,31 @@ def join_radar(radar1, radar2):
         )
     else:
         new_radar.rays_are_indexed = None
+
+    # per-ray attributes: join them, or set them to None when they can not
+    # be joined, so none is left with the rays of radar1 only
+    for attr in _RAY_ATTRIBUTES:
+        value1 = getattr(new_radar, attr, None)
+        value2 = getattr(radar2, attr, None)
+        if value1 is not None and not isinstance(value1, Mapping):
+            # a value on radar1 that is not a dictionary (for example a
+            # single heading) is kept
+            continue
+        setattr(new_radar, attr, _join_data(value1, value2, radar1.nrays, radar2.nrays))
+
+    # per-sweep metadata, as set by the NEXRAD reader
+    meta1 = getattr(new_radar, "sweep_metadata", None)
+    meta2 = getattr(radar2, "sweep_metadata", None)
+    sweep_metadata = None
+    if isinstance(meta1, Mapping) and isinstance(meta2, Mapping):
+        if set(meta1) == set(meta2):
+            sweep_metadata = {
+                key: _join_data(meta1[key], meta2[key], radar1.nsweeps, radar2.nsweeps)
+                for key in meta1
+            }
+            if any(value is None for value in sweep_metadata.values()):
+                sweep_metadata = None
+    new_radar.sweep_metadata = sweep_metadata
 
     if new_radar.instrument_parameters is not None:
         if "nyquist_velocity" in new_radar.instrument_parameters:
@@ -563,15 +655,13 @@ def join_radar(radar1, radar2):
             new_radar.fields.pop(field_name, None)
 
     # radar locations
-    # TODO moving platforms - any more?
     if (
-        len(radar1.latitude["data"])
-        == 1 & len(radar2.latitude["data"])
-        == 1 & len(radar1.longitude["data"])
-        == 1 & len(radar2.longitude["data"])
-        == 1 & len(radar1.altitude["data"])
-        == 1 & len(radar2.altitude["data"])
-        == 1
+        np.size(radar1.latitude["data"]) == 1
+        and np.size(radar2.latitude["data"]) == 1
+        and np.size(radar1.longitude["data"]) == 1
+        and np.size(radar2.longitude["data"]) == 1
+        and np.size(radar1.altitude["data"]) == 1
+        and np.size(radar2.altitude["data"]) == 1
     ):
         lat1 = float(radar1.latitude["data"].item())
         lon1 = float(radar1.longitude["data"].item())
@@ -585,24 +675,88 @@ def join_radar(radar1, radar2):
             ones2 = np.ones(len(radar2.time["data"]), dtype="float32")
             new_radar.latitude["data"] = np.append(ones1 * lat1, ones2 * lat2)
             new_radar.longitude["data"] = np.append(ones1 * lon1, ones2 * lon2)
-            new_radar.latitude["data"] = np.append(ones1 * alt1, ones2 * alt2)
+            new_radar.altitude["data"] = np.append(ones1 * alt1, ones2 * alt2)
+            _join_altitude_agl(
+                new_radar, radar1, radar2, single_values=True, dtype="float32"
+            )
         else:
             new_radar.latitude["data"] = radar1.latitude["data"]
             new_radar.longitude["data"] = radar1.longitude["data"]
             new_radar.altitude["data"] = radar1.altitude["data"]
 
     else:
-        new_radar.latitude["data"] = np.append(
-            radar1.latitude["data"], radar2.latitude["data"]
-        )
-        new_radar.longitude["data"] = np.append(
-            radar1.longitude["data"], radar2.longitude["data"]
-        )
-        new_radar.altitude["data"] = np.append(
-            radar1.altitude["data"], radar2.altitude["data"]
-        )
+        # at least one radar is moving (one location per ray), so give
+        # every ray of the joined radar its own location
+        nrays1 = len(radar1.time["data"])
+        nrays2 = len(radar2.time["data"])
+        for attr in ("latitude", "longitude", "altitude"):
+            data1 = getattr(radar1, attr)["data"]
+            data2 = getattr(radar2, attr)["data"]
+            joined = _join_per_ray(data1, nrays1, data2, nrays2)
+            if joined is None:
+                # sizes fit neither one value nor one per ray: keep the old
+                # behaviour of appending them (an altitude_agl that does not
+                # fit is set to None instead)
+                joined = np.append(data1, data2)
+            getattr(new_radar, attr)["data"] = joined
+        _join_altitude_agl(new_radar, radar1, radar2)
 
     return new_radar
+
+
+def _join_per_ray(data1, nrays1, data2, nrays2, dtype=None):
+    """
+    Join the location data of two radars into one value per ray.
+
+    A single value (stationary radar) is repeated for each ray of that
+    radar and one value per ray (moving platform) is kept. Masked values
+    stay masked, and a plain array is returned only when neither input is
+    a masked array. Returns None if a size is neither 1 nor the number of
+    rays of that radar.
+    """
+    parts = []
+    for data, nrays in ((data1, nrays1), (data2, nrays2)):
+        data = np.ma.ravel(data)
+        if data.size == 1:
+            data = np.ma.repeat(data, nrays)
+        elif data.size != nrays:
+            return None
+        parts.append(data)
+    joined = np.ma.concatenate(parts)
+    if dtype is not None:
+        joined = joined.astype(dtype)
+    if not any(np.ma.isMaskedArray(data) for data in (data1, data2)):
+        joined = np.ma.getdata(joined)
+    return joined
+
+
+def _join_altitude_agl(new_radar, radar1, radar2, single_values=False, dtype=None):
+    """
+    Set the altitude_agl of a joined radar to one value per ray.
+
+    altitude_agl must match the per-ray altitude, or extract_sweeps fails.
+    It is set to None when only one radar has it or a size does not fit
+    (with single_values, when either radar has more than one value). With
+    single_values a plain array is returned when nothing is masked.
+    """
+    agl = None
+    if radar1.altitude_agl is not None and radar2.altitude_agl is not None:
+        data1 = radar1.altitude_agl["data"]
+        data2 = radar2.altitude_agl["data"]
+        if not single_values or (np.size(data1) == 1 and np.size(data2) == 1):
+            agl = _join_per_ray(
+                data1,
+                len(radar1.time["data"]),
+                data2,
+                len(radar2.time["data"]),
+                dtype=dtype,
+            )
+            if single_values and not np.ma.is_masked(agl):
+                agl = np.ma.getdata(agl)
+    if agl is None:
+        new_radar.altitude_agl = None
+    else:
+        new_radar.altitude_agl["data"] = agl
 
 
 def image_mute_radar(radar, field, mute_field, mute_threshold, field_threshold=None):
