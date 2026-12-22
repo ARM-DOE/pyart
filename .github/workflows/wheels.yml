@@ -39,7 +39,7 @@ jobs:
       - name: Build wheels for CPython
         uses: pypa/cibuildwheel@c00fd09edf27d24e38c7ca523f71e198115bee93 # v4.4.0
         env:
-          CIBW_BEFORE_ALL: "python -m pip install --upgrade 'pip>=26.2.2' 'certifi>=2026.10.19'"
+          CIBW_BEFORE_ALL: "python -m pip install --upgrade \"pip>=26.2.2\" \"certifi>=2026.10.19\""
         with:
           output-dir: dist
 
