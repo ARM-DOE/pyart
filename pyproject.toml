@@ -122,6 +122,7 @@ build-verbosity = 1
 skip = [
     "cp3*t-*", # free-threading is not supported
     "*musllinux*", # missing support from netCDF4
+    "cp315-*",     # h5py (required by xradar) has no cp315 wheels yet
 ]
 test-requires = [
     "pytest",
