@@ -6,7 +6,7 @@ Utilities for reading CF/Radial files.
 import getpass
 import platform
 import warnings
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import netCDF4
 import numpy as np
@@ -650,7 +650,7 @@ def write_cfradial(
             only_use_cftime_datetimes=False,
             only_use_python_datetimes=True,
         )
-        td = dt - datetime.fromtimestamp(0, tz=timezone.utc).replace(tzinfo=None)
+        td = dt - datetime.fromtimestamp(0, tz=UTC).replace(tzinfo=None)
         base_time = {
             "data": np.array([td.seconds + td.days * 24 * 3600], "int32"),
             "string": dt.strftime("%d-%b-%Y,%H:%M:%S GMT"),

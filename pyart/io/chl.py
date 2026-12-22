@@ -4,7 +4,7 @@ Utilities for reading CSU-CHILL CHL files.
 """
 
 import struct
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import numpy as np
 
@@ -88,7 +88,7 @@ def read_chl(
     min_time = np.floor(tdata.min())
     time["data"] = (tdata - min_time).astype("float64")
     time["units"] = make_time_unit_str(
-        datetime.fromtimestamp(min_time, tz=timezone.utc).replace(tzinfo=None)
+        datetime.fromtimestamp(min_time, tz=UTC).replace(tzinfo=None)
     )
 
     # range

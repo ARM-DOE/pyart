@@ -21,7 +21,7 @@ print(__doc__)
 # License: BSD 3-Clause
 
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import fsspec
 import matplotlib.pyplot as plt
@@ -117,9 +117,9 @@ def download_nexrad(timezone_str, date, site, local_date=False):
     try:
         if local_date:
             # Convert local time to UTC
-            utc_date = date.replace(tzinfo=timezone.utc)
+            utc_date = date.replace(tzinfo=UTC)
         else:
-            utc_date = date.replace(tzinfo=timezone.utc)
+            utc_date = date.replace(tzinfo=UTC)
 
         logging.info(f"Time: {utc_date}")
         fs = fsspec.filesystem("s3", anon=True)
@@ -136,7 +136,7 @@ def download_nexrad(timezone_str, date, site, local_date=False):
 # Load NEXRAD data
 site = "KGWX"
 timezone_str = "UTC"
-date = datetime(2022, 3, 31, 0, 0, tzinfo=timezone.utc)
+date = datetime(2022, 3, 31, 0, 0, tzinfo=UTC)
 files = download_nexrad(timezone_str, date, site, local_date=False)[:5]
 
 rain_rate_list = []
