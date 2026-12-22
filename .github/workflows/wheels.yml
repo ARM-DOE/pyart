@@ -38,8 +38,6 @@ jobs:
 
       - name: Build wheels for CPython
         uses: pypa/cibuildwheel@c00fd09edf27d24e38c7ca523f71e198115bee93 # v4.4.0
-        env:
-          CIBW_BEFORE_ALL: "python -m pip install --upgrade \"pip>=26.2.2\" \"certifi>=2026.10.19\""
         with:
           output-dir: dist
 
@@ -56,10 +54,15 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: 3.14.10
+
       - name: Build sdist
-        env:
-          PIPX_DEFAULT_PIP_FLAGS: "--upgrade pip>=26.2.2 certifi>=2026.10.19"
-        run: pipx run build --sdist
+        run: |
+          python -m pip install --upgrade "pip>=26.2.2" "certifi>=2026.10.19" build
+          python -m build --sdist
 
       - name: Upload sdist
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
