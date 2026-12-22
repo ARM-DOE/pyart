@@ -43,10 +43,10 @@ def read_rxm25(filename, cfradial_outfile=None, heading=None):
 
     # Time needs to be converted from nss1970 to nss1989 and added to
     # Radar object.
-    nineteen89 = datetime.datetime(1989, 1, 1, 0, 0, 1, tzinfo=datetime.timezone.utc)
+    nineteen89 = datetime.datetime(1989, 1, 1, 0, 0, 1, tzinfo=datetime.UTC)
     baseTime = np.array(
         [
-            datetime.datetime.fromtimestamp(t, tz=datetime.timezone.utc)
+            datetime.datetime.fromtimestamp(t, tz=datetime.UTC)
             for t in data.variables["Time"][:]
         ]
     )

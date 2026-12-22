@@ -69,7 +69,7 @@ import bz2
 import struct
 import warnings
 from collections import namedtuple
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import numpy as np
 
@@ -429,7 +429,7 @@ class NEXRADLevel3File:
 
 def _datetime_from_mdate_mtime(mdate, mtime):
     """Returns a datetime for a given message date and time."""
-    epoch = datetime.fromtimestamp(0, tz=timezone.utc).replace(tzinfo=None)
+    epoch = datetime.fromtimestamp(0, tz=UTC).replace(tzinfo=None)
     return epoch + timedelta(days=mdate - 1, seconds=mtime)
 
 
