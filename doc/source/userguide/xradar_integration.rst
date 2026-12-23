@@ -229,6 +229,7 @@ More end-to-end examples are in the example gallery:
 - :ref:`sphx_glr_examples_xradar_plot_grid_xradar.py`
 - :ref:`sphx_glr_examples_xradar_plot_dealias_xradar.py`
 - :ref:`sphx_glr_examples_xradar_plot_rhi_xradar.py`
+- :ref:`sphx_glr_examples_xradar_plot_halo_lidar.py`
 
 See also :ref:`pyart_2_0` for the rest of the Py-ART 2.0 API changes, and
 :ref:`overview` for how the ``Radar``/xradar data models compare.
