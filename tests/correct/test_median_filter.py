@@ -28,12 +28,7 @@ def test_fill_masked_gates_swx_sweep_0_zoom_region():
 
     sweep_slice = radar.get_slice(0)
     x, y, _ = radar.get_gate_x_y_z(0, filter_transitions=False)
-    in_plot_region = (
-        (x >= -10_000)
-        & (x <= 0)
-        & (y >= 20_000)
-        & (y <= 30_000)
-    )
+    in_plot_region = (x >= -10_000) & (x <= 0) & (y >= 20_000) & (y <= 30_000)
     regional_fills = newly_filled[sweep_slice] & in_plot_region
     fill_locations = np.argwhere(regional_fills)
     assert fill_locations.shape[0] == 15
@@ -66,9 +61,7 @@ def test_fill_masked_gates_supports_larger_neighborhood_and_lower_n():
     mask = np.zeros((5, 5), dtype=bool)
     mask[2, 2] = True
     mask[1, 1] = True
-    radar.fields["reflectivity_horizontal"] = {
-        "data": np.ma.array(values, mask=mask)
-    }
+    radar.fields["reflectivity_horizontal"] = {"data": np.ma.array(values, mask=mask)}
 
     corrected = pyart.correct.fill_masked_gates(
         radar, "reflectivity_horizontal", n=23, size=5
@@ -89,19 +82,12 @@ def test_fill_masked_gates_swx_size_4_in_sweep_0_zoom_region():
     radar = pyart.io.read(filename)
     field_name = "reflectivity_horizontal"
     original = np.ma.array(radar.fields[field_name]["data"], copy=True)
-    corrected = pyart.correct.fill_masked_gates(
-        radar, field_name, n=15, size=4
-    )["data"]
+    corrected = pyart.correct.fill_masked_gates(radar, field_name, n=15, size=4)["data"]
     newly_filled = np.ma.getmaskarray(original) & ~np.ma.getmaskarray(corrected)
 
     sweep_slice = radar.get_slice(0)
     x, y, _ = radar.get_gate_x_y_z(0, filter_transitions=False)
-    in_plot_region = (
-        (x >= -10_000)
-        & (x <= 0)
-        & (y >= 20_000)
-        & (y <= 30_000)
-    )
+    in_plot_region = (x >= -10_000) & (x <= 0) & (y >= 20_000) & (y <= 30_000)
     regional_fills = np.argwhere(newly_filled[sweep_slice] & in_plot_region)
     assert regional_fills.shape[0] == 9
 

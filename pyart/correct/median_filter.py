@@ -109,9 +109,7 @@ def fill_masked_gates(radar, field, n=None, size=3):
             (padding_before, padding_after),
             (padding_before, padding_after),
         )
-        padded_data = np.pad(
-            sweep_data, pad_width, mode="constant", constant_values=0
-        )
+        padded_data = np.pad(sweep_data, pad_width, mode="constant", constant_values=0)
         padded_mask = np.pad(
             sweep_mask, pad_width, mode="constant", constant_values=True
         )
